@@ -8,7 +8,10 @@ name: macOS arm64：构建 DMG + 启动自检 + AI 冒烟测试
 #      必测：截图识字（OCR）、翻译（Qwen3-1.7B，llama.cpp Metal）、去水印（LaMa）、AI 问答；
 #      选测（失败不影响结果）：图片转 Word / Excel、扫描 PDF 转 Word、会议转写 + 说话人分离、改写、会议纪要。
 # 若 arm64 运行器排不上队，可把 runner 改为 macos-15-intel：此时 arm64 只交叉编译，第 2～4 步的运行时测试会跳过。
+# 也会在推送到 feature/ai-offline 且提交说明含 [mac-ci] 时运行（工作流只在非默认分支上时，GitHub 不允许按文件名手动触发）。
 on:
+  push:
+    branches: [feature/ai-offline]
   workflow_dispatch:
     inputs:
       runner:
@@ -33,6 +36,7 @@ env:
 
 jobs:
   mac:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[mac-ci]')
     runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 90
     env:
