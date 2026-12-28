@@ -174,9 +174,21 @@ if hdiutil attach "$RW" -nobrowse -noautoopen -mountpoint "$MNT" >/dev/null; the
   if command -v SetFile >/dev/null 2>&1; then SetFile -a C "$MNT" || true
   elif xcrun --find SetFile >/dev/null 2>&1; then xcrun SetFile -a C "$MNT" || true
   else echo "（没有 SetFile，DMG 卷图标将不显示）"; fi
-  hdiutil detach "$MNT" -force >/dev/null || true
+  sync
+  # 卷偶尔被 Spotlight / fseventsd 占用（"Resource busy"），重试分离，否则后面的 convert 会失败
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    hdiutil detach "$MNT" >/dev/null 2>&1 && break
+    sleep 3
+    if [ "$i" -ge 5 ] && hdiutil detach "$MNT" -force >/dev/null 2>&1; then break; fi
+  done
 fi
-hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG"
+ok=0
+for i in 1 2 3 4 5; do
+  if hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG"; then ok=1; break; fi
+  echo "hdiutil convert 失败，第 $i 次重试…"; sleep 10
+  hdiutil info | awk -v rw="$PWD/$RW" '$0 ~ /^image-path/ {p=$3} $1 ~ /^\/dev\/disk[0-9]+$/ && p==rw {print $1}' | while read -r d; do hdiutil detach "$d" -force || true; done || true
+done
+[ "$ok" = 1 ] || { echo "hdiutil convert 多次失败"; exit 1; }
 rm -f "$RW"
 hdiutil verify "$DMG"
 ls -la "$DMG"
