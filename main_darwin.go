@@ -20,13 +20,22 @@ import (
 var assets embed.FS
 
 const (
-	AppName    = "桌面工具箱"
-	AppVersion = "0.1.0"
+	AppName    = "花菜桌面工具箱"
+	AppVersion = "0.2.0"
 	BundleID   = "com.hark.desktoptoolbox"
 	UniqueID   = "com.hark.desktoptoolbox.single"
 )
 
 func main() {
+	for i, a := range os.Args[1:] {
+		if a == "--selftest" {
+			out := ""
+			if i+2 < len(os.Args) {
+				out = os.Args[i+2]
+			}
+			os.Exit(runSelfTest(out))
+		}
+	}
 	background := false
 	for _, a := range os.Args[1:] {
 		if a == "--background" || a == "--hidden" {
@@ -68,7 +77,7 @@ func main() {
 			WindowIsTranslucent:  false,
 			About: &mac.AboutInfo{
 				Title:   AppName + " " + AppVersion,
-				Message: "文件搜索 · 截图 · 超级复制 · 格式转换 · 录屏\n完全离线运行",
+				Message: "截图与识字 · 超级搜索 · 超级复制 · 划词翻译 · AI 问答\n录屏 · 转 Word · 去水印 · 会议记录\nAI 功能默认在本机离线运行",
 			},
 		},
 	})

@@ -18,21 +18,36 @@ import (
 )
 
 const (
-	hkShow = 1
-	hkShot = 2
-	hkClip = 3
+	hkShow  = 1
+	hkShot  = 2
+	hkClip  = 3
+	hkOCR   = 4
+	hkTrans = 5
+	hkChat  = 6
 
-	trayShow = 101
-	trayShot = 102
-	trayClip = 103
-	trayRec  = 104
-	trayQuit = 199
+	trayShow  = 101
+	trayShot  = 102
+	trayClip  = 103
+	trayRec   = 104
+	trayOCR   = 105
+	trayTrans = 106
+	trayChat  = 107
+	trayQuit  = 199
 )
 
 var hotkeys = []win.Hotkey{
+	{ID: hkShot, Mods: win.MOD_CONTROL | win.MOD_SHIFT, VK: 'A', Name: "Ctrl+Shift+A"},
+	{ID: hkOCR, Mods: win.MOD_CONTROL | win.MOD_SHIFT, VK: 'O', Name: "Ctrl+Shift+O"},
 	{ID: hkShow, Mods: win.MOD_ALT, VK: win.VK_SPACE, Name: "Alt+Space"},
-	{ID: hkShot, Mods: win.MOD_CONTROL | win.MOD_ALT, VK: 'A', Name: "Ctrl+Alt+A"},
 	{ID: hkClip, Mods: win.MOD_CONTROL | win.MOD_SHIFT, VK: 'V', Name: "Ctrl+Shift+V"},
+	{ID: hkTrans, Mods: win.MOD_CONTROL | win.MOD_ALT, VK: 'T', Name: "Ctrl+Alt+T"},
+	{ID: hkChat, Mods: win.MOD_CONTROL | win.MOD_ALT, VK: 'I', Name: "Ctrl+Alt+I"},
+}
+
+// 热键 → 首页卡片 / 设置页说明
+var hotkeyMeta = map[int][2]string{
+	hkShot: {"shot", "截图"}, hkOCR: {"ocr", "截图识字（OCR）"}, hkShow: {"show", "超级搜索（显示/隐藏主窗口）"},
+	hkClip: {"clip", "超级复制（剪贴板历史）"}, hkTrans: {"trans", "划词翻译（翻译选中的文字）"}, hkChat: {"chat", "AI 问答"},
 }
 
 // App 绑定到前端的应用对象。
@@ -54,6 +69,9 @@ type App struct {
 	convs  convertState
 	rec    recordState
 	shot   shotState
+	ai     aiState
+	chat   chatState
+	seltr  seltrState
 }
 
 // NewApp 创建应用。
@@ -104,8 +122,12 @@ func (a *App) startup(ctx context.Context) {
 	a.hkFailed = win.RegisterHotkeys(hotkeys)
 	if err := win.ShowTray([]win.TrayItem{
 		{ID: trayShow, Label: "显示主窗口\tAlt+Space"},
-		{ID: trayShot, Label: "截图\tCtrl+Alt+A"},
+		{ID: trayShot, Label: "截图\tCtrl+Shift+A"},
+		{ID: trayOCR, Label: "截图识字\tCtrl+Shift+O"},
 		{ID: trayClip, Label: "剪贴板历史\tCtrl+Shift+V"},
+		{ID: trayTrans, Label: "划词翻译\tCtrl+Alt+T"},
+		{ID: trayChat, Label: "AI 问答\tCtrl+Alt+I"},
+		{},
 		{ID: trayRec, Label: "录屏"},
 		{},
 		{ID: trayQuit, Label: "退出"},
@@ -124,6 +146,7 @@ func (a *App) domReady(ctx context.Context) {}
 func (a *App) shutdown(ctx context.Context) {
 	a.CancelSearch()
 	a.CancelConvert()
+	a.aiShutdown()
 	a.stopRecordingSync()
 	win.UnregisterHotkeys(hotkeys)
 	win.WatchClipboard(false)
@@ -177,19 +200,25 @@ func (a *App) HideWindow() {
 func (a *App) onHotkey(id int) {
 	switch id {
 	case hkShow:
-		if win.IsForegroundClass(MainWinClass) && win.IsWindowVisibleByClass(MainWinClass) {
+		if win.IsForegroundClass(MainWinClass) && win.IsWindowVisibleByClass(MainWinClass) && !a.isPopup() {
 			runtime.WindowHide(a.ctx)
 		} else {
-			a.showMain("")
+			a.showMain("search")
 		}
 	case hkShot:
-		a.takeScreenshot(false)
+		a.takeScreenshot(false, "")
+	case hkOCR:
+		a.takeScreenshot(false, "ocr")
 	case hkClip:
 		if a.isPopup() && win.IsForegroundClass(MainWinClass) {
 			runtime.WindowHide(a.ctx)
 			return
 		}
 		a.showClipPopup()
+	case hkTrans:
+		a.translateSelection()
+	case hkChat:
+		a.showMain("chat")
 	}
 }
 
@@ -198,9 +227,15 @@ func (a *App) onTray(cmd int) {
 	case trayShow:
 		a.showMain("")
 	case trayShot:
-		a.takeScreenshot(false)
+		a.takeScreenshot(false, "")
+	case trayOCR:
+		a.takeScreenshot(false, "ocr")
 	case trayClip:
 		a.showMain("clipboard")
+	case trayTrans:
+		a.showMain("seltr")
+	case trayChat:
+		a.showMain("chat")
 	case trayRec:
 		a.showMain("record")
 	case trayQuit:
@@ -216,10 +251,10 @@ func (a *App) GetInfo() AppInfo {
 	for _, f := range a.hkFailed {
 		failed[f] = true
 	}
-	actions := map[int]string{hkShow: "显示/隐藏主窗口", hkShot: "截图", hkClip: "剪贴板历史"}
 	var hks []HotkeyInfo
 	for _, h := range hotkeys {
-		hks = append(hks, HotkeyInfo{Name: h.Name, Keys: h.Name, OK: !failed[h.Name], Action: actions[h.ID]})
+		meta := hotkeyMeta[h.ID]
+		hks = append(hks, HotkeyInfo{Name: h.Name, Keys: h.Name, OK: !failed[h.Name], Action: meta[1], ID: meta[0]})
 	}
 	_, perr := os.Stat(a.conv.Python)
 	_, ferr := os.Stat(a.ffmpeg)
@@ -229,7 +264,7 @@ func (a *App) GetInfo() AppInfo {
 	return AppInfo{
 		Name: AppName, Version: AppVersion, Hotkeys: hks, DataDir: a.dataDir, Desktop: win.DesktopDir(),
 		Autostart: win.GetAutostart("DesktopToolbox"), HasPython: perr == nil, HasFFmpeg: ferr == nil,
-		ClipOn: clipOn && a.clips != nil, InitErrors: a.initErrs, Platform: "windows", ScreenOK: true,
+		ClipOn: clipOn && a.clips != nil, InitErrors: a.initErrs, Platform: "windows", ScreenOK: true, AXOK: true, SelTrans: a.selTransOn(),
 	}
 }
 

@@ -19,11 +19,17 @@ import (
 type shotState struct {
 	mu     sync.Mutex
 	active bool
+	last   []byte // 最近一次截图（PNG），供识字 / 翻译 / 改写 / 存桌面
 }
 
 // StartScreenshot 由界面按钮触发：先隐藏主窗口再截图，完成后恢复主窗口。
 func (a *App) StartScreenshot() {
-	go a.takeScreenshot(true)
+	go a.takeScreenshot(true, "")
+}
+
+// StartOCRScreenshot 截图识字（首页“OCR 文字识别”卡片 / 截图页按钮）。
+func (a *App) StartOCRScreenshot() {
+	go a.takeScreenshot(true, "ocr")
 }
 
 // hideMainForCapture 隐藏主窗口并等待动画结束；返回之前是否可见。
@@ -36,7 +42,8 @@ func (a *App) hideMainForCapture() bool {
 	return visible
 }
 
-func (a *App) takeScreenshot(fromUI bool) {
+// takeScreenshot 截图；mode 为 "ocr"（Ctrl+Shift+O）时，框选后按“复制”也会直接打开“截图与识字”并识字。
+func (a *App) takeScreenshot(fromUI bool, mode string) {
 	a.shot.mu.Lock()
 	if a.shot.active {
 		a.shot.mu.Unlock()
@@ -55,8 +62,11 @@ func (a *App) takeScreenshot(fromUI bool) {
 	}
 	err := win.ShowOverlay(win.ModeScreenshot, 0, 0, func(r win.OverlayResult) {
 		defer release()
+		if mode == "ocr" && r.Action == "copy" {
+			r.Action = "ocr"
+		}
 		ev := a.handleShot(r)
-		if restore {
+		if restore && ev.Action != "ocr" {
 			a.showMain("")
 		}
 		if ev.Action != "cancel" {
@@ -97,7 +107,22 @@ func (a *App) handleShot(r win.OverlayResult) ShotEvent {
 		ev.Error = "图片编码失败：" + err.Error()
 		return ev
 	}
+	a.shot.mu.Lock()
+	a.shot.last = buf.Bytes()
+	a.shot.mu.Unlock()
 	switch r.Action {
+	case "desktop":
+		p := filepath.Join(win.DesktopDir(), timestampName("截图", ".png"))
+		if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+			ev.Error = "保存失败：" + err.Error()
+			win.MessageBox(AppName, ev.Error, true)
+			return ev
+		}
+		ev.Path = p
+	case "ocr":
+		// 识字 / 翻译 / 改写：复制到剪贴板并打开主窗口的截图页
+		_ = win.SetClipboardImage(img, buf.Bytes())
+		go a.showMain("shot")
 	case "copy":
 		if err := win.SetClipboardImage(img, buf.Bytes()); err != nil {
 			ev.Error = "复制到剪贴板失败：" + err.Error()

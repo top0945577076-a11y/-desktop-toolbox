@@ -94,7 +94,7 @@ jobs:
       - name: 用打包进 .app 的 Python 运行转换测试
         # 只在运行器架构与目标架构一致时运行（交叉编译出的 arm64 包在 Intel 机器上无法执行）
         if: (matrix.arch == 'arm64' && runner.arch == 'ARM64') || (matrix.arch == 'x64' && runner.arch == 'X64')
-        run: DT_TEST_PYTHON="$PWD/build/macos/out-${{ matrix.arch }}/桌面工具箱.app/Contents/Resources/python/bin/python3" go test -v -run TestConvert ./internal/converter
+        run: DT_TEST_PYTHON="$PWD/build/macos/out-${{ matrix.arch }}/花菜桌面工具箱.app/Contents/Resources/python/bin/python3" go test -v -run TestConvert ./internal/converter
       - uses: actions/upload-artifact@v4
         with:
           name: DesktopToolbox-macOS-${{ matrix.arch }}
@@ -130,8 +130,8 @@ jobs:
           bash scripts/build.sh
           VERSION="$(sed -n 's/.*"productVersion": *"\([^"]*\)".*/\1/p' wails.json | head -1)"
           mkdir -p out
-          cp "dist/桌面工具箱-Setup-x64.exe" "out/DesktopToolbox-$VERSION-Windows-Setup-x64.exe"
-          cp "dist/桌面工具箱-便携版-x64.zip" "out/DesktopToolbox-$VERSION-Windows-Portable-x64.zip"
+          cp "dist/花菜桌面工具箱-Setup-x64.exe" "out/花菜桌面工具箱-$VERSION-Windows-Setup-x64.exe"
+          cp "dist/花菜桌面工具箱-便携版-x64.zip" "out/花菜桌面工具箱-$VERSION-Windows-Portable-x64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: DesktopToolbox-Windows-x64
@@ -167,7 +167,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
-          name: 桌面工具箱 ${{ steps.tag.outputs.tag }}
+          name: 花菜桌面工具箱 ${{ steps.tag.outputs.tag }}
           target_commitish: ${{ github.sha }}
           files: out/*
           fail_on_unmatched_files: true
@@ -176,9 +176,9 @@ jobs:
 
             | 系统 | 文件 |
             | --- | --- |
-            | macOS · Apple 芯片（M1/M2/M3/M4） | `DesktopToolbox-*-macOS-arm64.dmg` |
-            | macOS · Intel 芯片 | `DesktopToolbox-*-macOS-x64.dmg` |
-            | Windows 10/11 x64 | `DesktopToolbox-*-Windows-Setup-x64.exe`（安装版）或 `…-Portable-x64.zip`（便携版） |
+            | macOS · Apple 芯片（M1/M2/M3/M4） | `花菜桌面工具箱-*-macOS-arm64.dmg` |
+            | macOS · Intel 芯片 | `花菜桌面工具箱-*-macOS-x64.dmg` |
+            | Windows 10/11 x64 | `花菜桌面工具箱-*-Windows-Setup-x64.exe`（安装版）或 `…-Portable-x64.zip`（便携版） |
 
             不确定 Mac 是哪种芯片：点左上角  → 关于本机，“芯片”一栏写 Apple M… 选 arm64，写 Intel 选 x64。
 
@@ -186,9 +186,9 @@ jobs:
 
             本程序没有 Apple 开发者证书（仅 ad-hoc 签名、未公证），第一次打开会被拦截：
 
-            - **macOS 14 及更早**：把 app 拖进“应用程序”后，按住 Control 点按（或右键）“桌面工具箱” → **打开** → 打开。
+            - **macOS 14 及更早**：把 app 拖进“应用程序”后，按住 Control 点按（或右键）“花菜桌面工具箱” → **打开** → 打开。
             - **macOS 15 及更新**：先双击一次，然后到 **系统设置 → 隐私与安全性**，在页面底部点 **仍要打开**。
-            - 或在“终端”执行：`xattr -cr /Applications/桌面工具箱.app`
+            - 或在“终端”执行：`xattr -cr /Applications/花菜桌面工具箱.app`
 
-            截图/录屏需要在 **系统设置 → 隐私与安全性 → 屏幕录制** 中允许“桌面工具箱”（之后重新打开程序）；录制声音还需要 **麦克风** 权限。
+            截图/录屏需要在 **系统设置 → 隐私与安全性 → 屏幕录制** 中允许“花菜桌面工具箱”（之后重新打开程序）；录制声音还需要 **麦克风** 权限。
             每次更新版本后可能需要重新授权一次。

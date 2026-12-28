@@ -1,4 +1,4 @@
-// Package mac 是桌面工具箱的 macOS 原生层（cgo + Objective-C）：全局热键、菜单栏图标、
+// Package mac 是花菜桌面工具箱的 macOS 原生层（cgo + Objective-C）：全局热键、菜单栏图标、
 // 剪贴板、屏幕录制权限、区域选择遮罩、录屏悬浮条。
 //
 // 本文件只有平台无关的类型与常量（任何平台都能编译，便于测试）；实现见 mac_darwin.go / native_darwin.m，
@@ -10,6 +10,11 @@ type Handlers struct {
 	OnHotkey func(id int)
 	OnTray   func(id int)
 	OnReopen func() // 点击程序坞图标
+
+	OnActionBar    func(i int)                     // 截图悬浮工具栏：按钮序号，-1 = 关闭
+	OnSelTranslate func(text string, x, y float64) // 划词“译”按钮被点击（x, y 为 Cocoa 全局坐标）
+	OnPopupAction  func()                          // 翻译小窗的额外按钮（如“打开设置”）
+	OnPopupClosed  func()                          // 翻译小窗被关闭
 }
 
 // TrayItem 菜单栏菜单项；ID 为 0 表示分隔线。Key/KeyMods 仅用于在菜单中显示快捷键。
@@ -45,6 +50,9 @@ const (
 	KeyA     uint32 = 0x00
 	KeyS     uint32 = 0x01
 	KeyV     uint32 = 0x09
+	KeyT     uint32 = 0x11
+	KeyO     uint32 = 0x1F
+	KeyI     uint32 = 0x22
 	KeySpace uint32 = 0x31
 )
 

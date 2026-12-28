@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 桌面工具箱 一键构建脚本（在 Linux 上交叉编译 Windows x64 安装包）
+# 花菜桌面工具箱 一键构建脚本（在 Linux 上交叉编译 Windows x64 安装包）
 # 用法：bash scripts/build.sh
 set -euo pipefail
 ROOT="${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -49,6 +49,8 @@ cp "$TMPV"/*.data/data/msvcp140.dll "$TMPV"/*.data/data/msvcp140_1.dll "$TMPV"/*
    "$TMPV"/*.data/data/Scripts/vcruntime140.dll "$TMPV"/*.data/data/Scripts/vcruntime140_1.dll "$STAGE/python/"
 rm -rf "$TMPV"
 cp resources/scripts/convert.py "$STAGE/scripts/"
+# 离线 AI 引擎脚本（模型与 AI 依赖首次使用时下载）
+mkdir -p "$STAGE/ai-engine" && cp -r ai-engine/dtai ai-engine/dtai_main.py "$STAGE/ai-engine/" && find "$STAGE/ai-engine" -name __pycache__ -prune -exec rm -rf {} +
 # 预编译 .pyc（unchecked-hash：不校验源码时间戳）。安装到 Program Files 后 Python 无法写缓存，预编译可显著加快启动。
 # 本机 Python 必须同为 3.12.x（字节码格式一致）
 python3 -c 'import sys; assert sys.version_info[:2]==(3,12), sys.version'
@@ -65,19 +67,19 @@ wails build -platform windows/amd64 -nsis -skipbindings -trimpath -ldflags "-s -
 
 echo "==> 5/6 输出安装包"
 mkdir -p "$DIST"
-cp build/bin/DesktopToolbox-amd64-installer.exe "$DIST/桌面工具箱-Setup-x64.exe"
+cp build/bin/DesktopToolbox-amd64-installer.exe "$DIST/花菜桌面工具箱-Setup-x64.exe"
 
 echo "==> 6/6 生成便携版 zip"
-PORT=build/portable/桌面工具箱
+PORT=build/portable/花菜桌面工具箱
 rm -rf build/portable && mkdir -p "$PORT"
 cp build/bin/DesktopToolbox.exe "$PORT/"
 cp -r "$STAGE" "$PORT/resources"
-cat > "$PORT/使用说明.txt" <<'TXT'
-桌面工具箱 便携版 v0.1.0
+cat > "$PORT/使用说明.txt" <<TXT
+花菜桌面工具箱 便携版 v$(sed -n 's/.*"productVersion": *"\([^"]*\)".*/\1/p' wails.json | head -1)
 双击 DesktopToolbox.exe 运行，关闭窗口后驻留在系统托盘。
-快捷键：Alt+Space 显示主窗口；Ctrl+Alt+A 截图；Ctrl+Shift+V 剪贴板历史。
+快捷键：Ctrl+Shift+A 截图；Ctrl+Shift+O 截图识字；Alt+Space 超级搜索；Ctrl+Shift+V 剪贴板历史；Ctrl+Alt+T 划词翻译；Ctrl+Alt+I AI 问答。
 需要 Windows 10/11 及 Microsoft Edge WebView2 运行时（Win11 自带，Win10 一般已随 Edge 安装）。
-数据保存在 %APPDATA%\DesktopToolbox。
+数据保存在 %APPDATA%\\DesktopToolbox；AI 模型首次使用时下载到 %APPDATA%\\DesktopToolbox\\ai。
 TXT
-(cd build/portable && rm -f "../../$DIST/桌面工具箱-便携版-x64.zip" && zip -q -r -6 "../../$DIST/桌面工具箱-便携版-x64.zip" 桌面工具箱)
+(cd build/portable && rm -f "../../$DIST/花菜桌面工具箱-便携版-x64.zip" && zip -q -r -6 "../../$DIST/花菜桌面工具箱-便携版-x64.zip" 花菜桌面工具箱)
 ls -la "$DIST"

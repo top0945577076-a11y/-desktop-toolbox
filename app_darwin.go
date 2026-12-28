@@ -22,34 +22,45 @@ import (
 )
 
 const (
-	hkShow = 1
-	hkShot = 2
-	hkClip = 3
+	hkShow  = 1
+	hkShot  = 2
+	hkClip  = 3
+	hkOCR   = 4
+	hkTrans = 5
+	hkChat  = 6
 
-	trayShow = 101
-	trayShot = 102
-	trayClip = 103
-	trayRec  = 104
-	trayStop = 105
-	trayQuit = 199
+	trayShow  = 101
+	trayShot  = 102
+	trayClip  = 103
+	trayRec   = 104
+	trayStop  = 105
+	trayOCR   = 106
+	trayTrans = 107
+	trayChat  = 108
+	trayQuit  = 199
 )
 
 // macHotkey 全局快捷键定义（Carbon 键码 + 修饰键）。
 type macHotkey struct {
-	ID   int
-	Key  uint32
-	Mods uint32
-	Name string // 设置页显示，按 + 拆成按键
+	ID      int
+	Key     uint32
+	Mods    uint32
+	Name    string // 设置页显示，按 + 拆成按键
+	Feature string // 首页卡片：show | shot | ocr | clip | trans | chat
+	Action  string
 }
 
-// macOS 默认快捷键：
-//   - Option+Space：显示/隐藏主窗口（⌘Space 是 Spotlight，Ctrl+Space 是切换输入法）
-//   - Control+Option+A：截图（避开系统的 ⌘⇧3/4/5）
-//   - Command+Shift+V：剪贴板历史
+// macOS 默认快捷键（Windows 的 Ctrl → ⌘ Command，Alt → ⌥ Option）：
+//   - ⌘⇧A 截图、⌘⇧O 截图识字、⌥Space 超级搜索（显示/隐藏主窗口）、⌘⇧V 剪贴板历史、⌘⌥T 划词翻译、⌘⌥I AI 问答
+//
+// 全局快捷键优先于前台程序的同名快捷键（例如访达的 ⌘⇧A“应用程序”、浏览器的 ⌘⌥I“开发者工具”）。
 var hotkeys = []macHotkey{
-	{ID: hkShow, Key: mac.KeySpace, Mods: mac.ModOption, Name: "⌥ Option+Space"},
-	{ID: hkShot, Key: mac.KeyA, Mods: mac.ModControl | mac.ModOption, Name: "⌃ Control+⌥ Option+A"},
-	{ID: hkClip, Key: mac.KeyV, Mods: mac.ModCmd | mac.ModShift, Name: "⌘ Command+⇧ Shift+V"},
+	{ID: hkShot, Key: mac.KeyA, Mods: mac.ModCmd | mac.ModShift, Name: "⌘ Command+⇧ Shift+A", Feature: "shot", Action: "截图"},
+	{ID: hkOCR, Key: mac.KeyO, Mods: mac.ModCmd | mac.ModShift, Name: "⌘ Command+⇧ Shift+O", Feature: "ocr", Action: "截图识字（OCR）"},
+	{ID: hkShow, Key: mac.KeySpace, Mods: mac.ModOption, Name: "⌥ Option+Space", Feature: "show", Action: "超级搜索（显示/隐藏主窗口）"},
+	{ID: hkClip, Key: mac.KeyV, Mods: mac.ModCmd | mac.ModShift, Name: "⌘ Command+⇧ Shift+V", Feature: "clip", Action: "超级复制（剪贴板历史）"},
+	{ID: hkTrans, Key: mac.KeyT, Mods: mac.ModCmd | mac.ModOption, Name: "⌘ Command+⌥ Option+T", Feature: "trans", Action: "划词翻译（翻译选中的文字）"},
+	{ID: hkChat, Key: mac.KeyI, Mods: mac.ModCmd | mac.ModOption, Name: "⌘ Command+⌥ Option+I", Feature: "chat", Action: "AI 问答"},
 }
 
 // App 绑定到前端的应用对象。
@@ -74,6 +85,9 @@ type App struct {
 	convs  convertState
 	rec    recordState
 	shot   shotState
+	ai     aiState
+	chat   chatState
+	seltr  seltrState
 }
 
 // NewApp 创建应用。资源位于 .app/Contents/Resources（开发时退回到可执行文件旁的 resources/）。
@@ -119,9 +133,13 @@ func (a *App) startup(ctx context.Context) {
 	a.clips = store
 
 	mac.Init(mac.Handlers{
-		OnHotkey: a.onHotkey,
-		OnTray:   a.onTray,
-		OnReopen: func() { a.showMain("") },
+		OnHotkey:       a.onHotkey,
+		OnTray:         a.onTray,
+		OnReopen:       func() { a.showMain("") },
+		OnActionBar:    a.onShotBar,
+		OnSelTranslate: a.onSelTranslate,
+		OnPopupAction:  func() { a.showMain("settings") },
+		OnPopupClosed:  a.cancelSelTranslate,
 	})
 	for _, h := range hotkeys {
 		if err := mac.RegisterHotkey(h.ID, h.Key, h.Mods); err != nil {
@@ -130,14 +148,26 @@ func (a *App) startup(ctx context.Context) {
 	}
 	if err := mac.ShowTray(AppName+" "+AppVersion, []mac.TrayItem{
 		{ID: trayShow, Label: "显示主窗口", Key: " ", KeyMods: mac.NSOption},
-		{ID: trayShot, Label: "截图", Key: "a", KeyMods: mac.NSControl | mac.NSOption},
+		{ID: trayShot, Label: "截图", Key: "a", KeyMods: mac.NSCommand | mac.NSShift},
+		{ID: trayOCR, Label: "截图识字", Key: "o", KeyMods: mac.NSCommand | mac.NSShift},
 		{ID: trayClip, Label: "剪贴板历史", Key: "v", KeyMods: mac.NSCommand | mac.NSShift},
+		{ID: trayTrans, Label: "划词翻译", Key: "t", KeyMods: mac.NSCommand | mac.NSOption},
+		{ID: trayChat, Label: "AI 问答", Key: "i", KeyMods: mac.NSCommand | mac.NSOption},
+		{},
 		{ID: trayRec, Label: "录屏…"},
 		{ID: trayStop, Label: "停止录屏"},
 		{},
-		{ID: trayQuit, Label: "退出桌面工具箱", Key: "q", KeyMods: mac.NSCommand},
+		{ID: trayQuit, Label: "退出花菜桌面工具箱", Key: "q", KeyMods: mac.NSCommand},
 	}); err != nil {
 		a.initErrs = append(a.initErrs, "菜单栏图标无法显示："+err.Error())
+	} else {
+		mac.SetTrayIcon(trayIconPNG)
+	}
+	if !a.settings.SelTransOff {
+		mac.SelMonitor(true) // 未授权“辅助功能”时监听不显示按钮，不在启动时弹窗
+	}
+	if p := os.Getenv("DT_GUI_SELFTEST"); p != "" {
+		go a.guiSelfTest(p)
 	}
 	if a.clips != nil && a.settings.ClipEnabled {
 		_ = a.watchClipboard(true)
@@ -152,6 +182,8 @@ func (a *App) shutdown(ctx context.Context) {
 	a.stopRecordingSync()
 	mac.UnregisterHotkeys()
 	_ = a.watchClipboard(false)
+	mac.SelMonitor(false)
+	a.aiShutdown()
 	mac.RemoveTray()
 }
 
@@ -207,19 +239,25 @@ func (a *App) HideWindow() {
 func (a *App) onHotkey(id int) {
 	switch id {
 	case hkShow:
-		if mac.IsAppActive() && mac.IsMainWindowVisible() {
+		if mac.IsAppActive() && mac.IsMainWindowVisible() && !a.isPopup() {
 			a.HideWindow()
 		} else {
-			a.showMain("")
+			a.showMain("search")
 		}
 	case hkShot:
-		a.takeScreenshot(false)
+		a.takeScreenshot(false, "")
+	case hkOCR:
+		a.takeScreenshot(false, "ocr")
 	case hkClip:
 		if a.isPopup() && mac.IsAppActive() && mac.IsMainWindowVisible() {
 			a.HideWindow()
 			return
 		}
 		a.showClipPopup()
+	case hkTrans:
+		a.translateSelection()
+	case hkChat:
+		a.showMain("chat")
 	}
 }
 
@@ -228,9 +266,15 @@ func (a *App) onTray(cmd int) {
 	case trayShow:
 		a.showMain("")
 	case trayShot:
-		a.takeScreenshot(false)
+		a.takeScreenshot(false, "")
+	case trayOCR:
+		a.takeScreenshot(false, "ocr")
 	case trayClip:
 		a.showMain("clipboard")
+	case trayTrans:
+		a.showMain("seltr")
+	case trayChat:
+		a.showMain("chat")
 	case trayRec:
 		a.showMain("record")
 	case trayStop:
@@ -242,6 +286,27 @@ func (a *App) onTray(cmd int) {
 	}
 }
 
+// 截图后的悬浮工具栏（快捷键截图时显示；从主窗口截图时用页面内的工具栏）。
+var shotBarLabels = []string{"保存到桌面", "识字", "翻译", "改写"}
+
+func (a *App) onShotBar(i int) {
+	switch i {
+	case 0:
+		p, err := a.SaveShotToDesktop()
+		if err != nil {
+			mac.ShowHUD("保存失败：" + err.Error())
+			return
+		}
+		mac.ShowHUD("已保存到桌面：" + filepath.Base(p))
+		runtime.EventsEmit(a.ctx, "shot:done", ShotEvent{Action: "desktop", Path: p})
+	case 1, 2, 3:
+		act := map[int]string{1: "ocr", 2: "translate", 3: "rewrite"}[i]
+		a.showMain("shot")
+		time.Sleep(120 * time.Millisecond)
+		runtime.EventsEmit(a.ctx, "shot:done", ShotEvent{Action: act})
+	}
+}
+
 // ---------------------------------------------------------------- info / settings
 
 // GetInfo 返回应用状态信息。
@@ -250,10 +315,9 @@ func (a *App) GetInfo() AppInfo {
 	for _, f := range a.hkFailed {
 		failed[f] = true
 	}
-	actions := map[int]string{hkShow: "显示/隐藏主窗口", hkShot: "截图", hkClip: "剪贴板历史"}
 	var hks []HotkeyInfo
 	for _, h := range hotkeys {
-		hks = append(hks, HotkeyInfo{Name: h.Name, Keys: h.Name, OK: !failed[h.Name], Action: actions[h.ID]})
+		hks = append(hks, HotkeyInfo{Name: h.Name, Keys: h.Name, OK: !failed[h.Name], Action: h.Action, ID: h.Feature})
 	}
 	_, perr := os.Stat(a.conv.Python)
 	_, ferr := os.Stat(a.ffmpeg)
@@ -264,7 +328,7 @@ func (a *App) GetInfo() AppInfo {
 		Name: AppName, Version: AppVersion, Hotkeys: hks, DataDir: a.dataDir, Desktop: desktopDir(),
 		Autostart: getAutostart(), HasPython: perr == nil, HasFFmpeg: ferr == nil,
 		ClipOn: clipOn && a.clips != nil, InitErrors: a.initErrs,
-		Platform: "darwin", ScreenOK: mac.ScreenCaptureAllowed(),
+		Platform: "darwin", ScreenOK: mac.ScreenCaptureAllowed(), AXOK: mac.AXTrusted(false), SelTrans: a.selTransOn(),
 	}
 }
 
@@ -310,7 +374,7 @@ func (a *App) SetAutostart(on bool) error {
 		exe = r
 	}
 	if strings.Contains(exe, "/AppTranslocation/") {
-		return errors.New("请先把“桌面工具箱”拖到“应用程序”文件夹再开启自动启动")
+		return errors.New("请先把“花菜桌面工具箱”拖到“应用程序”文件夹再开启自动启动")
 	}
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -402,10 +466,10 @@ func (a *App) screenPermissionError() error {
 		if mac.RequestScreenCapture() {
 			return nil
 		}
-		return errors.New("需要“屏幕录制”权限：请在系统弹出的对话框中点“打开系统设置”，打开“桌面工具箱”旁的开关，然后退出并重新打开本程序。")
+		return errors.New("需要“屏幕录制”权限：请在系统弹出的对话框中点“打开系统设置”，打开“花菜桌面工具箱”旁的开关，然后退出并重新打开本程序。")
 	}
 	_ = a.OpenPrivacySettings("screen")
-	return errors.New("需要“屏幕录制”权限：已打开“系统设置 → 隐私与安全性 → 屏幕录制”，请打开“桌面工具箱”旁的开关，然后退出并重新打开本程序。")
+	return errors.New("需要“屏幕录制”权限：已打开“系统设置 → 隐私与安全性 → 屏幕录制”，请打开“花菜桌面工具箱”旁的开关，然后退出并重新打开本程序。")
 }
 
 func desktopDir() string {
