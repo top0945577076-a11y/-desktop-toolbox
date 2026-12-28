@@ -37,8 +37,10 @@ env:
 jobs:
   mac:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[mac-ci]')
-    runs-on: ${{ inputs.runner || 'macos-15' }}
-    timeout-minutes: 90
+    # 默认 Apple 芯片运行器；提交说明含 [mac-intel] 时改在 macos-15-intel 上：arm64 DMG 交叉编译，
+    # 同时原生构建 x64 版并对 x64 版运行全部运行时测试（同一套代码，只是架构不同；没有 Metal）。
+    runs-on: ${{ inputs.runner || (contains(github.event.head_commit.message, '[mac-intel]') && 'macos-15-intel') || (contains(github.event.head_commit.message, '[mac-15]') && 'macos-15') || 'macos-26' }}
+    timeout-minutes: 100
     env:
       LLM: ${{ inputs.llm || 'llm-1.7b' }}
     steps:
@@ -52,7 +54,8 @@ jobs:
       - name: 运行器信息
         run: |
           uname -a; sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu
-          echo "NATIVE=$([ "$(uname -m)" = arm64 ] && echo 1 || echo 0)" >> "$GITHUB_ENV"
+          if [ "$(uname -m)" = arm64 ]; then echo "TA=arm64" >> "$GITHUB_ENV"; else echo "TA=x64" >> "$GITHUB_ENV"; fi
+          echo "NATIVE=1" >> "$GITHUB_ENV"
       - name: 安装 Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
       - name: go vet（cgo）+ 单元测试
@@ -65,8 +68,11 @@ jobs:
         with:
           path: third_party/mac-dl
           key: mac-dl-arm64-${{ env.PBS_TAG }}-${{ env.PY_VER }}-v1
-      - name: 构建 .app 与 DMG（含 --selftest）
+      - name: 构建 .app 与 DMG（arm64；在 Apple 芯片上同时运行 --selftest）
         run: bash scripts/build-macos.sh arm64
+      - name: 构建 x64 版用于运行时测试（仅 Intel 运行器）
+        if: env.TA == 'x64'
+        run: bash scripts/build-macos.sh x64
       - name: 检查 DMG（挂载、签名、图标、资源）
         run: |
           DMG="$(ls dist/*-macOS-arm64.dmg)"; echo "$DMG"; ls -la "$DMG"
@@ -84,7 +90,7 @@ jobs:
       - name: 启动程序自检（界面 / 快捷键 / 菜单栏 / AI 引擎）
         if: env.NATIVE == '1'
         run: |
-          APP="$PWD/build/macos/out-arm64/花菜桌面工具箱.app"
+          APP="$PWD/build/macos/out-$TA/花菜桌面工具箱.app"
           REP="$RUNNER_TEMP/gui-selftest.json"
           DT_GUI_SELFTEST="$REP" "$APP/Contents/MacOS/DesktopToolbox" > "$RUNNER_TEMP/gui.log" 2>&1 &
           PID=$!
@@ -111,7 +117,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ai/.downloads
-          key: ai-dl-mac-arm64-${{ env.LLM }}-${{ hashFiles('internal/aiengine/manifest.json') }}
+          key: ai-dl-mac-${{ env.TA }}-${{ env.LLM }}-${{ hashFiles('internal/aiengine/manifest.json') }}
       - name: 下载 AI 组件（darwin-arm64，真实清单）
         if: env.NATIVE == '1'
         run: |
@@ -123,7 +129,7 @@ jobs:
       - name: AI 冒烟测试（必测：识字 / 翻译 / 去水印 / AI 问答）
         if: env.NATIVE == '1'
         run: |
-          APP="$PWD/build/macos/out-arm64/花菜桌面工具箱.app"
+          APP="$PWD/build/macos/out-$TA/花菜桌面工具箱.app"
           export DT_AI_ROOT="$RUNNER_TEMP/ai" DT_AI_OUT="$RUNNER_TEMP/ai-out" DT_AI_LLM="$LLM"
           export DT_TEST_PYTHON="$APP/Contents/Resources/python/bin/python3" DT_FFMPEG="$APP/Contents/Resources/ffmpeg/ffmpeg"
           mkdir -p "$DT_AI_OUT"
@@ -134,7 +140,7 @@ jobs:
         if: env.NATIVE == '1'
         continue-on-error: true
         run: |
-          APP="$PWD/build/macos/out-arm64/花菜桌面工具箱.app"
+          APP="$PWD/build/macos/out-$TA/花菜桌面工具箱.app"
           export DT_AI_ROOT="$RUNNER_TEMP/ai" DT_AI_OUT="$RUNNER_TEMP/ai-out" DT_AI_LLM="$LLM"
           export DT_TEST_PYTHON="$APP/Contents/Resources/python/bin/python3" DT_FFMPEG="$APP/Contents/Resources/ffmpeg/ffmpeg"
           "$RUNNER_TEMP/dtai" install -root "$DT_AI_ROOT" m-table py-speech m-asr m-diar
@@ -150,9 +156,17 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mac-arm64-dmg
-          path: dist/*.dmg
+          path: dist/*-macOS-arm64.dmg
           compression-level: 0
           retention-days: 30
+      - name: 上传 x64 DMG（Intel 运行器时）
+        if: always() && env.TA == 'x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-x64-dmg
+          path: dist/*-macOS-x64.dmg
+          compression-level: 0
+          retention-days: 14
       - name: 上传测试输出
         if: always()
         uses: actions/upload-artifact@v4
