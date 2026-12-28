@@ -7,7 +7,9 @@ import json
 import os
 import re
 import socket
+import platform
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -64,17 +66,11 @@ class Server:
             _kill_stale()
             self.port = _free_port()
             self.ctx = 8192 if comp in ("llm-8b", "llm-4b") else 4096
-            args = [exe, "-m", model, "--host", "127.0.0.1", "--port", str(self.port), "-c", str(self.ctx),
+            base = [exe, "-m", model, "--host", "127.0.0.1", "--port", str(self.port), "-c", str(self.ctx),
                     "-t", str(cpu_threads()), "-np", "1", "--jinja"]
-            self.log = []
-            self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                         stdin=subprocess.DEVNULL, cwd=os.path.dirname(exe), **popen_kwargs())
-            threading.Thread(target=self._drain, args=(self.proc,), daemon=True).start()
-            try:
-                with open(_pid_file(), "w") as f:
-                    f.write(str(self.proc.pid))
-            except OSError:
-                pass
+            ngl = gpu_layers()
+            gpu = ngl is not None and ngl != "0"
+            self._spawn(base + (["-ngl", ngl] if ngl is not None else []), exe)
             self.model = model
             t0 = time.time()
             while True:
@@ -83,6 +79,12 @@ class Server:
                     raise Canceled()
                 if self.proc.poll() is not None:
                     tail = "\n".join(self.log[-6:])
+                    if gpu:
+                        # Metal（GPU）初始化失败（如虚拟机 / 旧系统）：改用纯 CPU 重试一次
+                        gpu = False
+                        sys.stderr.write("llama-server GPU 启动失败，改用 CPU：%s\n" % tail[-300:])
+                        self._spawn(base + ["-ngl", "0"], exe)
+                        continue
                     self.proc = None
                     self.model = None
                     if "out of memory" in tail.lower() or "failed to allocate" in tail.lower():
@@ -100,6 +102,17 @@ class Server:
                     self.stop()
                     raise UserError("大模型加载超时", code="llm_failed")
                 time.sleep(0.4)
+
+    def _spawn(self, args, exe):
+        self.log = []
+        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                     stdin=subprocess.DEVNULL, cwd=os.path.dirname(exe), **popen_kwargs())
+        threading.Thread(target=self._drain, args=(self.proc,), daemon=True).start()
+        try:
+            with open(_pid_file(), "w") as f:
+                f.write(str(self.proc.pid))
+        except OSError:
+            pass
 
     def _drain(self, p):
         for ln in iter(p.stderr.readline, b""):
@@ -169,6 +182,11 @@ def _kill_stale():
                                  timeout=10, **popen_kwargs()).stdout.decode("utf-8", "replace").lower()
             if "llama-server" in out:
                 subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=10, **popen_kwargs())
+        elif sys.platform == "darwin":
+            out = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "comm="], capture_output=True,
+                                 timeout=10).stdout.decode("utf-8", "replace")
+            if "llama-server" in out:
+                os.kill(pid, 9)
         else:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
                 if b"llama-server" in f.read():
@@ -209,6 +227,17 @@ def server_exe():
                 os.chmod(exe, 0o755)
             return exe
     raise UserError("llama.cpp 程序缺失，请在设置中删除后重新下载“大模型运行程序”", code="missing_component", component="llama")
+
+
+def gpu_layers():
+    """llama-server 的 -ngl：Apple 芯片 Mac 用 Metal 全部卸载到 GPU；其他平台使用 CPU 版程序，不传。
+    环境变量 DTAI_NGL 可覆盖（例如 0 = 强制 CPU）。"""
+    env = os.environ.get("DTAI_NGL", "").strip()
+    if env:
+        return env
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return "99"
+    return None
 
 
 def gguf_path(comp):
@@ -274,6 +303,30 @@ def rewrite(text, preset="polish", instruction="", comp=None, task=None):
     sys_p = "你是中文写作助手。" + req + "只输出改写后的文字，不要任何解释、标题或引号。"
     out = _run(comp, sys_p, text, task, max_tokens=min(4096, 300 + len(text) * 3), temperature=0.5)
     return {"text": out, "preset": preset}
+
+
+def chat(messages, system="", comp=None, task=None, max_tokens=2048):
+    """AI 问答（本地模型）：messages 为 [{"role": "user"|"assistant", "content": "…"}]，流式返回 partial {"text"}。"""
+    msgs = [{"role": m.get("role"), "content": str(m.get("content") or "")} for m in (messages or [])
+            if m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip()]
+    if not msgs or msgs[-1]["role"] != "user":
+        raise UserError("没有要发送的问题", code="bad_input")
+    comp = pick(comp)
+    budget = (SERVER.ctx or (8192 if comp in ("llm-8b", "llm-4b") else 4096)) * 1.2  # 粗略按字数截断较早的对话
+    while len(msgs) > 1 and sum(len(m["content"]) for m in msgs) > budget:
+        msgs.pop(0)
+    sys_p = (system or "").strip() or "你是一个乐于助人的中文助手，回答简洁清楚。"
+    if task:
+        task.progress(3, "正在加载本地大模型…")
+
+    def cb(s):
+        if task:
+            task.partial({"text": s})
+    out = SERVER.chat(comp, [{"role": "system", "content": sys_p}] + msgs, task, max_tokens=max_tokens,
+                      temperature=0.6, stream_cb=cb)
+    if task:
+        task.progress(100, "完成")
+    return {"text": out, "model": comp}
 
 
 def _run(comp, sys_p, user, task, max_tokens=1024, temperature=0.3):

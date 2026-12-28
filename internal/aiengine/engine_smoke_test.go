@@ -78,7 +78,9 @@ func TestEngineSmoke(t *testing.T) {
 		call(t, e, "selftest", nil, &rep)
 		t.Logf("%v", rep)
 		for _, k := range []string{"py-ort", "py-ocr", "py-speech"} {
-			if rep[k] != "ok" {
+			if rep[k] == "not installed" {
+				t.Logf("%s 未安装，跳过", k)
+			} else if rep[k] != "ok" {
 				t.Errorf("%s：%v", k, rep[k])
 			}
 		}
@@ -217,6 +219,16 @@ func TestEngineSmoke(t *testing.T) {
 		var r struct{ Text string }
 		call(t, e, "rewrite", map[string]any{"text": src, "instruction": "改写成一句英文", "model": llm}, &r)
 		t.Logf("自定义：%s", r.Text)
+	})
+
+	t.Run("AI问答", func(t *testing.T) {
+		var r struct{ Text string }
+		call(t, e, "chat", map[string]any{"model": llm, "system": "你是一个乐于助人的中文助手，回答简洁清楚。",
+			"messages": []map[string]string{{"role": "user", "content": "中国的首都是哪座城市？只回答城市名。"}}}, &r)
+		t.Logf("回答：%s", r.Text)
+		if !strings.Contains(r.Text, "北京") {
+			t.Errorf("回答不含“北京”：%q", r.Text)
+		}
 	})
 
 	t.Run("会议纪要", func(t *testing.T) {

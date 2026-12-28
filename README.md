@@ -1,7 +1,49 @@
-# 桌面工具箱 v0.1.0
+# 花菜桌面工具箱 v0.2.0
 
-一个简洁的桌面效率工具（Go + Wails v2，界面为中文、浅色、类 Apple 风格），支持 **Windows 10/11** 和 **macOS 12+（Apple 芯片 / Intel）**，完全离线运行。
-安装后常驻系统托盘（macOS 为菜单栏图标），通过全局快捷键一键调用。
+一个简洁的桌面效率工具（Go + Wails v2，界面为中文、浅色、类 Apple 风格），支持 **Windows 10/11** 和 **macOS 12+（Apple 芯片 / Intel）**。
+安装后常驻系统托盘（macOS 为菜单栏图标），通过全局快捷键一键调用。除“AI 问答”在用户自己选择云端服务商并填写 API Key 时会联网外，全部功能离线运行。
+
+## v0.2.0 新增
+
+- **首页**：问候语 + 功能卡片（截图保存、OCR 文字识别、超级搜索、超级复制、划词翻译、AI 问答，各带全局快捷键），下方“更多工具”：录屏、转 Word、图片转 Word / Excel、去水印、会议记录。
+- **截图后工具栏**：保存到桌面 / 识字（可在图片上直接划选复制，识别出的网址可点击）/ 翻译（英→中、中→英）/ 改写（润色、精简、扩写、正式书面语、自定义要求）。
+- **图片转 Word / Excel**（表格转为真实单元格）、**扫描版 PDF 转 Word**（自动 OCR）。
+- **去水印**：画笔涂抹 + LaMa 修补（仅限处理你有权使用的图片）。
+- **会议记录**：录音 / 录屏 → 分说话人、带时间的逐字稿 → 本地大模型生成纪要（摘要、要点、决定、待办），导出 DOCX / Markdown。
+- **划词翻译**：在任意程序中选中文字，旁边出现“译”按钮（macOS，需要“辅助功能”权限），点击弹出译文，自动中⇄英；也可用快捷键翻译当前选中文字（Windows 版用快捷键，结果显示在“划词翻译”页）。
+- **AI 问答**：多轮对话、历史列表、流式回答。默认使用本地大模型（离线）；“模型与 API Key”中可改用火山方舟（豆包）、DeepSeek、通义千问、Kimi、智谱、OpenAI 或任意 OpenAI 兼容接口——只有这时对话才会发送到所选服务商。API Key 加密保存在本机（macOS 钥匙串 / Windows DPAPI）。
+- **新图标**（程序、程序坞、菜单栏单色模板图标、DMG 卷图标），名称改为“花菜桌面工具箱”。
+
+### 离线 AI 组件（首次使用时下载）
+
+模型与运行库在第一次使用某项功能时按提示下载（带进度、断点续传、SHA256 校验；国内网络自动优先使用 hf-mirror.com / ModelScope / 阿里云 PyPI 镜像，失败回退到原站），
+保存在 `~/Library/Application Support/DesktopToolbox/ai`（Windows：`%APPDATA%\DesktopToolbox\ai`），之后完全离线。共用的组件只下载一次。macOS 版 AI 功能需要 macOS 13 或更新版本（onnxruntime 要求）。
+
+| 功能 | 需要的组件 | 下载大小（macOS arm64） |
+| --- | --- | --- |
+| 识字（OCR） | ONNX Runtime + RapidOCR | 约 60 MB |
+| 图片转 Word / Excel、扫描 PDF 转 Word | 识字组件 + 表格结构模型 | 约 68 MB（含识字组件） |
+| 去水印 | ONNX Runtime + LaMa | 约 225 MB |
+| 会议转写（逐字稿 + 说话人） | sherpa-onnx + SenseVoice + 说话人分离 | 约 283 MB |
+| 翻译 / 改写 / 纪要 / 划词翻译 / AI 问答（本地） | llama.cpp（macOS 版带 Metal 加速，17 MB）+ 一个 Qwen3 模型 | 8B 约 5.0 GB（16 GB 内存推荐）/ 4B 约 2.5 GB（8 GB）/ 1.7B 约 1.8 GB |
+
+### 全局快捷键（v0.2.0）
+
+| 功能 | Windows | macOS |
+| --- | --- | --- |
+| 截图 | `Ctrl+Shift+A` | `⌘⇧A` |
+| 截图识字（OCR） | `Ctrl+Shift+O` | `⌘⇧O` |
+| 超级搜索（显示/隐藏主窗口） | `Alt+Space` | `⌥Space` |
+| 超级复制（剪贴板历史小窗） | `Ctrl+Shift+V` | `⌘⇧V` |
+| 划词翻译（翻译选中文字） | `Ctrl+Alt+T` | `⌘⌥T` |
+| AI 问答 | `Ctrl+Alt+I` | `⌘⌥I` |
+
+macOS 的全局快捷键会优先于前台程序的同名快捷键（例如访达的 ⌘⇧A“应用程序”、浏览器的 ⌘⌥I“开发者工具”、⌘⇧V“粘贴并匹配样式”）。
+
+### 名称与兼容
+
+界面、程序名、Bundle 显示名、菜单栏提示、DMG、Windows 安装程序与快捷方式均为“花菜桌面工具箱”。为保证老版本数据继续可用，以下内部标识**保持不变**：
+Bundle ID `com.hark.desktoptoolbox`、数据目录 `DesktopToolbox`（剪贴板历史、设置、AI 模型）、可执行文件 `DesktopToolbox(.exe)`、Go 模块名 `desktoptoolbox`、Windows 安装目录 `C:\Program Files\DesktopToolbox` 与注册表键、单实例 ID。
 
 下表描述的是 Windows 版；macOS 版功能范围相同，差异见下文 [macOS 版](#macos-版)。
 
@@ -15,15 +57,10 @@
 | **格式转换** | PDF → Word（pdf2docx）与 Markdown → Word（Python-Markdown + python-docx，自写转换器：标题、粗体/斜体/删除线、行内代码、代码块、有序/无序/嵌套列表、引用、表格（含对齐）、超链接、本地图片（自动限制为页面宽度）、分隔线；中文字体设为微软雅黑；Markdown 自动识别 UTF-8/GBK）。支持拖放或选择多个文件批量转换，输出到原文件旁（重名自动加 (1)(2)…）或指定文件夹，显示进度，完成后可“打开文件 / 所在文件夹”。扫描件（纯图片）PDF 会明确提示“需要 OCR，本工具不包含 OCR”；加密 PDF 也会提示。使用随附的嵌入式 Python 3.12 运行，后台无控制台窗口。 |
 | **录屏** | 内置 FFmpeg（gdigrab）。模式：全屏（鼠标所在显示器）/ 选择区域（复用截图选框）/ 预设 1920×1080、1280×720（固定大小框跟随鼠标，单击放置）。H.264（libx264 ultrafast，yuv420p，宽高自动取偶数），默认 30fps（可选 15/60），可选是否录制鼠标指针；可选麦克风（dshow，默认不录音）。录制时屏幕上方显示悬浮计时条和“停止”按钮（可拖动），区域录制时显示红色边框；两者都设置了“不被捕获”（Win10 2004+），不会出现在视频中。停止时向 FFmpeg 发送 `q` 正常收尾，保存为 `桌面\录屏_日期_时间.mp4`。 |
 
-不包含（按需求明确排除）：OCR、翻译、去水印、语音/会议记录。
 
 ## 全局快捷键
 
-| 功能 | Windows | macOS |
-| --- | --- | --- |
-| 显示 / 隐藏主窗口 | `Alt + Space` | `⌥ Option + Space` |
-| 截图 | `Ctrl + Alt + A` | `⌃ Control + ⌥ Option + A`（避开系统 `⌘⇧3/4/5`） |
-| 剪贴板历史（小窗口） | `Ctrl + Shift + V` | `⌘ Command + ⇧ Shift + V` |
+见上文“全局快捷键（v0.2.0）”。
 
 快捷键目前不可自定义（与 Windows 版一致）。
 
@@ -33,34 +70,34 @@
 
 ## 安装（Windows）
 
-运行 `dist/桌面工具箱-Setup-x64.exe`（需要管理员权限，默认安装到 `C:\Program Files\DesktopToolbox`，创建开始菜单和桌面快捷方式）。
-也可以使用便携版 `dist/桌面工具箱-便携版-x64.zip`，解压后运行 `DesktopToolbox.exe`。
+运行 `dist/花菜桌面工具箱-Setup-x64.exe`（需要管理员权限，默认安装到 `C:\Program Files\DesktopToolbox`，创建开始菜单和桌面快捷方式）。
+也可以使用便携版 `dist/花菜桌面工具箱-便携版-x64.zip`，解压后运行 `DesktopToolbox.exe`。
 
 系统要求：Windows 10 / 11（x64），Microsoft Edge WebView2 运行时（Win11 自带；Win10 一般已随 Edge 安装。若缺失，安装程序会尝试在线安装，此步骤需要联网）。
 
-卸载：控制面板 / 设置 → 应用 → 桌面工具箱，卸载时会询问是否删除剪贴板历史与设置。
+卸载：控制面板 / 设置 → 应用 → 花菜桌面工具箱，卸载时会询问是否删除剪贴板历史与设置。
 
 ## macOS 版
 
 ### 安装与首次打开
 
 从 GitHub Release 下载对应芯片的 DMG：Apple 芯片（M1/M2/M3/M4）选 `DesktopToolbox-<版本>-macOS-arm64.dmg`，Intel 芯片选 `…-macOS-x64.dmg`。
-打开 DMG，把“桌面工具箱”拖进“应用程序”。
+打开 DMG，把“花菜桌面工具箱”拖进“应用程序”。
 
 本程序没有 Apple 开发者证书，只做了 ad-hoc 签名（`codesign --force --deep -s -`）、未经公证，第一次打开会被 Gatekeeper 拦截：
 
-- **macOS 14 及更早**：在“应用程序”中按住 Control 点按（或右键）“桌面工具箱” → **打开** → 打开。
+- **macOS 14 及更早**：在“应用程序”中按住 Control 点按（或右键）“花菜桌面工具箱” → **打开** → 打开。
 - **macOS 15 及更新**（右键打开已被系统取消）：先双击一次，再到 **系统设置 → 隐私与安全性**，在页面底部点 **仍要打开**。
-- 或者在“终端”执行：`xattr -cr /Applications/桌面工具箱.app`（清除隔离属性，最省事）。
+- 或者在“终端”执行：`xattr -cr /Applications/花菜桌面工具箱.app`（清除隔离属性，最省事）。
 
 ### 需要的系统权限
 
 | 权限 | 何时需要 | 说明 |
 | --- | --- | --- |
-| 屏幕录制 | 截图、录屏 | 首次使用时系统弹窗；在 **系统设置 → 隐私与安全性 → 屏幕录制** 打开“桌面工具箱”后需**退出并重新打开**程序。未授权时程序会提示并打开该设置页（`x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture`）。“设置与快捷键”页显示授权状态并有“打开系统设置”按钮。macOS 15 起系统会定期再次确认。 |
+| 屏幕录制 | 截图、录屏 | 首次使用时系统弹窗；在 **系统设置 → 隐私与安全性 → 屏幕录制** 打开“花菜桌面工具箱”后需**退出并重新打开**程序。未授权时程序会提示并打开该设置页（`x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture`）。“设置与快捷键”页显示授权状态并有“打开系统设置”按钮。macOS 15 起系统会定期再次确认。 |
 | 麦克风 | 录屏时选择了麦克风 | 首次录音时系统弹窗。 |
 | 文件与文件夹（桌面/文稿/下载、可移除宗卷、网络宗卷） | 文件搜索、格式转换 | 首次访问时系统弹窗。 |
-| 辅助功能 | **不需要** | 全局快捷键使用 Carbon `RegisterEventHotKey`，不需要辅助功能权限；本程序也不模拟按键（剪贴板小窗口复制后自动隐藏并把焦点还给之前的应用，按 `⌘V` 粘贴）。 |
+| 辅助功能 | 划词翻译 | 读取其他程序中选中的文字（显示“译”按钮、⌘⌥T 翻译选中文字），读不到时模拟一次 ⌘C 复制后恢复原剪贴板。在“划词翻译”页点“授权”或在 **系统设置 → 隐私与安全性 → 辅助功能** 中打开“花菜桌面工具箱”。全局快捷键（Carbon `RegisterEventHotKey`）本身不需要该权限。 |
 
 由于是 ad-hoc 签名，每次更新到新版本后，macOS 可能要求重新授予“屏幕录制”等权限（权限与签名绑定）。
 
@@ -91,7 +128,7 @@ macOS 程序需要 cgo + macOS SDK，只能在 Mac 上编译。仓库自带工�
   2. `pip install --target … --platform macosx_12_0_<arch> --only-binary=:all:` 安装 pdf2docx、PyMuPDF 1.26.x 等轮子，预编译 .pyc；
   3. 下载 ffmpeg.martin-riedl.de 的静态 FFmpeg（arm64 / amd64）；
   4. `wails build -platform darwin/<arm64|amd64>`（Info.plist 模板见 `build/darwin/Info.plist`，图标由 `build/appicon.png` 生成）；
-  5. 把 python / ffmpeg / scripts 放入 `.app/Contents/Resources`，改名为“桌面工具箱.app”，逐个 ad-hoc 签名 Resources 中未签名的 Mach-O，再 `codesign --force --deep -s -` 整个 .app；
+  5. 把 python / ffmpeg / scripts 放入 `.app/Contents/Resources`，改名为“花菜桌面工具箱.app”，逐个 ad-hoc 签名 Resources 中未签名的 Mach-O，再 `codesign --force --deep -s -` 整个 .app；
   6. 自检（运行内置 Python 的 selftest，并实际转换 sample.md / text.pdf；x64 版在 Rosetta 可用时同样自检），用 `hdiutil` 打包 DMG（含“应用程序”快捷方式与安装说明）。
   产物 `DesktopToolbox-<版本>-macOS-arm64.dmg` / `…-macOS-x64.dmg` 作为 artifact 上传。
 - **windows**（可选，ubuntu）：运行 `scripts/build.sh`，产物改为 ASCII 文件名 `DesktopToolbox-<版本>-Windows-Setup-x64.exe` / `…-Portable-x64.zip`。
@@ -124,8 +161,8 @@ bash scripts/build.sh
 2. 解压嵌入式 Python，改写 `python312._pth` 启用 `Lib\site-packages` 与 `import site`，把轮子解压进 site-packages，复制 VC++ 运行库，预编译 .pyc（unchecked-hash）。
 3. `go vet`（linux、windows 与 darwin 类型检查）+ `go test ./internal/...`（含调用本机 Python 测试转换脚本、调用本机 ffmpeg 测试录屏收尾逻辑）。
 4. `wails build -platform windows/amd64 -nsis -skipbindings -trimpath -ldflags "-s -w"`（CGO_ENABLED=0，纯 Go）。
-5. 安装包复制为 `dist/桌面工具箱-Setup-x64.exe`。
-6. 生成便携版 `dist/桌面工具箱-便携版-x64.zip`。
+5. 安装包复制为 `dist/花菜桌面工具箱-Setup-x64.exe`。
+6. 生成便携版 `dist/花菜桌面工具箱-便携版-x64.zip`。
 
 单独运行测试：
 

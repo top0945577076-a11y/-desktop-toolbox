@@ -132,7 +132,7 @@ func (a *App) beginRecording(req RecordRequest, region mac.Region, restore bool)
 	}
 	screen, ok := recorder.ScreenDevice(video, region.DisplayIndex)
 	if !ok {
-		fail("找不到可录制的屏幕（请确认已在“系统设置 → 隐私与安全性 → 屏幕录制”中允许“桌面工具箱”）")
+		fail("找不到可录制的屏幕（请确认已在“系统设置 → 隐私与安全性 → 屏幕录制”中允许“花菜桌面工具箱”）")
 		return
 	}
 	mic := -1
@@ -167,7 +167,7 @@ func (a *App) beginRecording(req RecordRequest, region mac.Region, restore bool)
 	if err != nil {
 		msg := "录屏启动失败：" + err.Error()
 		if req.Microphone != "" && strings.Contains(strings.ToLower(err.Error()), "audio") {
-			msg += "\n（如果是第一次录制声音，请在“系统设置 → 隐私与安全性 → 麦克风”中允许“桌面工具箱”）"
+			msg += "\n（如果是第一次录制声音，请在“系统设置 → 隐私与安全性 → 麦克风”中允许“花菜桌面工具箱”）"
 		}
 		fail(msg)
 		return

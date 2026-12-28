@@ -22,8 +22,10 @@ func TestManifestValid(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range m.Components {
-		if len(c.FilesFor("windows-amd64")) == 0 {
-			t.Errorf("%s：缺少 windows-amd64 文件", c.ID)
+		for _, plat := range []string{"windows-amd64", "darwin-arm64", "darwin-amd64"} {
+			if len(c.FilesFor(plat)) == 0 {
+				t.Errorf("%s：缺少 %s 文件", c.ID, plat)
+			}
 		}
 		for _, fs := range c.Files {
 			for _, f := range fs {

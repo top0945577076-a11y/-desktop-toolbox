@@ -18,6 +18,13 @@ PLATFORMS = {
                     "manylinux_2_17_aarch64", "manylinux2014_aarch64"],
     "linux-amd64": ["manylinux_2_28_x86_64", "manylinux_2_27_x86_64", "manylinux_2_24_x86_64",
                     "manylinux_2_17_x86_64", "manylinux2014_x86_64"],
+    # macOS：onnxruntime 1.23 的轮子要求 macOS 13，其余为 10.x / 11.0；按“原生架构优先、universal2 其次”的顺序
+    "darwin-arm64": ["macosx_%d_0_arm64" % v for v in (14, 13, 12, 11)] +
+                    ["macosx_10_%d_universal2" % v for v in (15, 13, 9)] +
+                    ["macosx_%d_0_universal2" % v for v in (14, 13, 12, 11)],
+    "darwin-amd64": ["macosx_%d_0_x86_64" % v for v in (14, 13, 12, 11)] +
+                    ["macosx_10_%d_x86_64" % v for v in (15, 14, 13, 12, 9)] +
+                    ["macosx_10_%d_universal2" % v for v in (15, 13, 9)],
 }
 
 PYPI_MIRRORS = ["https://files.pythonhosted.org/packages/",
@@ -41,7 +48,9 @@ MS = "https://www.modelscope.cn/models/"
 
 LLAMA_TAG = "b12438"
 LLAMA_ASSETS = {"windows-amd64": "llama-%s-bin-win-cpu-x64.zip", "linux-arm64": "llama-%s-bin-ubuntu-arm64.tar.gz",
-                "linux-amd64": "llama-%s-bin-ubuntu-x64.tar.gz"}
+                "linux-amd64": "llama-%s-bin-ubuntu-x64.tar.gz",
+                # macOS arm64 版自带 Metal（GPU）加速
+                "darwin-arm64": "llama-%s-bin-macos-arm64.tar.gz", "darwin-amd64": "llama-%s-bin-macos-x64.tar.gz"}
 
 
 def get(url):

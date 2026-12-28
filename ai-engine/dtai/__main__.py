@@ -57,6 +57,7 @@ def handlers():
         "export_minutes": lambda a, t: minutes.export(a.get("format", "docx"), a["output"], a.get("title") or "会议记录",
                                                       a.get("source", ""), a.get("duration", 0), a.get("segments") or [],
                                                       a.get("minutes", ""), a.get("names")),
+        "chat": lambda a, t: llm.chat(a.get("messages") or [], a.get("system", ""), a.get("model"), t),
         "llm_stop": lambda a, t: (llm.SERVER.stop(), {"ok": True})[1],
     }
 
@@ -206,7 +207,7 @@ def main(argv=None):
         _write({"event": "error", "code": e.code, "message": str(e)})
         return 2
     finally:
-        if a.cmd in ("translate", "rewrite", "summarize"):
+        if a.cmd in ("translate", "rewrite", "summarize", "chat"):
             from . import llm
             llm.SERVER.stop()
     _write({"event": "result", "data": res})

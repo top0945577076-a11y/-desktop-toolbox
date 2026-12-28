@@ -17,6 +17,7 @@ import (
 // Settings 持久化的用户设置。
 type Settings struct {
 	ClipEnabled bool `json:"clipEnabled"`
+	SelTransOff bool `json:"selTransOff"` // 关闭“划词后显示‘译’按钮”（默认开启）
 }
 
 func (a *App) settingsPath() string { return filepath.Join(a.dataDir, "settings.json") }
@@ -51,6 +52,7 @@ type HotkeyInfo struct {
 	Keys   string `json:"keys"`
 	OK     bool   `json:"ok"`
 	Action string `json:"action"`
+	ID     string `json:"id"` // show | shot | ocr | clip | trans | chat（首页卡片用）
 }
 
 // AppInfo 应用信息。
@@ -67,6 +69,8 @@ type AppInfo struct {
 	InitErrors []string     `json:"initErrors"`
 	Platform   string       `json:"platform"` // windows | darwin
 	ScreenOK   bool         `json:"screenOk"` // macOS：是否已获得“屏幕录制”权限
+	AXOK       bool         `json:"axOk"`     // macOS：是否已获得“辅助功能”权限（划词翻译）
+	SelTrans   bool         `json:"selTrans"` // 划词后显示“译”按钮
 }
 
 // RecordRequest 录屏请求。

@@ -24,7 +24,12 @@ type shotState struct {
 
 // StartScreenshot 由界面按钮触发：先隐藏主窗口再截图，完成后恢复主窗口。
 func (a *App) StartScreenshot() {
-	go a.takeScreenshot(true)
+	go a.takeScreenshot(true, "")
+}
+
+// StartOCRScreenshot 截图识字（首页“OCR 文字识别”卡片 / 截图页按钮）。
+func (a *App) StartOCRScreenshot() {
+	go a.takeScreenshot(true, "ocr")
 }
 
 // hideMainForCapture 隐藏主窗口并等待动画结束；返回之前是否可见。
@@ -37,7 +42,8 @@ func (a *App) hideMainForCapture() bool {
 	return visible
 }
 
-func (a *App) takeScreenshot(fromUI bool) {
+// takeScreenshot 截图；mode 为 "ocr"（Ctrl+Shift+O）时，框选后按“复制”也会直接打开“截图与识字”并识字。
+func (a *App) takeScreenshot(fromUI bool, mode string) {
 	a.shot.mu.Lock()
 	if a.shot.active {
 		a.shot.mu.Unlock()
@@ -56,8 +62,11 @@ func (a *App) takeScreenshot(fromUI bool) {
 	}
 	err := win.ShowOverlay(win.ModeScreenshot, 0, 0, func(r win.OverlayResult) {
 		defer release()
+		if mode == "ocr" && r.Action == "copy" {
+			r.Action = "ocr"
+		}
 		ev := a.handleShot(r)
-		if restore {
+		if restore && ev.Action != "ocr" {
 			a.showMain("")
 		}
 		if ev.Action != "cancel" {

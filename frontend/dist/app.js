@@ -1,5 +1,5 @@
 'use strict';
-/* 桌面工具箱 前端。无构建步骤，直接调用 Wails 注入的 window.go.main.App 与 window.runtime。 */
+/* 花菜桌面工具箱 前端。无构建步骤，直接调用 Wails 注入的 window.go.main.App 与 window.runtime。 */
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
@@ -77,7 +77,7 @@ function fileIcon(name, isDir) {
 }
 
 /* ------------------------------------------------------------ navigation */
-let currentView = 'search';
+let currentView = 'home';
 function showView(v) {
   if (!v) return;
   currentView = v;
@@ -86,8 +86,12 @@ function showView(v) {
   if (v === 'clipboard') { loadClips(); setTimeout(() => $('#clip-q').focus(), 50); }
   if (v === 'search') setTimeout(() => $('#kw').focus(), 50);
   if (v === 'settings') { loadInfo(); if (typeof loadAI === 'function') loadAI(); }
+  if (v === 'home') renderHome();
+  if (v === 'chat' && typeof chatOpen === 'function') chatOpen();
+  if (v === 'seltr') { loadInfo(); setTimeout(() => $('#seltr-src').focus(), 50); }
 }
 $$('.nav-item').forEach(a => a.addEventListener('click', () => showView(a.dataset.view)));
+document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) showView(g.dataset.goto); });
 
 let popup = false;
 on('ui:mode', m => {
@@ -339,6 +343,15 @@ document.addEventListener('keydown', e => {
 
 /* ------------------------------------------------------------ 截图 */
 $('#btn-shot').addEventListener('click', () => API().StartScreenshot());
+$('#btn-shot-ocr').addEventListener('click', () => API().StartOCRScreenshot());
+$('#btn-img-ocr').addEventListener('click', async () => {
+  const p = await call('PickImage'); if (!p) return;
+  SA.path = p; SA.ocr = null;
+  $('#shot-ai').classList.remove('hidden');
+  $('#sa-img').src = await call('ReadImageDataURL', p);
+  $('#sa-layer').innerHTML = ''; $('#sa-text').value = ''; $('#sa-res').value = ''; $('#sa-links').classList.add('hidden');
+  shotOCR().catch(() => {});
+});
 on('shot:done', ev => {
   const box = $('#shot-result');
   if (ev.error) { toast(ev.error, true); return; }
@@ -639,9 +652,12 @@ on('rec:saved', ev => {
 });
 
 /* ------------------------------------------------------------ 设置 */
+let INFO = null;
 async function loadInfo() {
   let info;
   try { info = await API().GetInfo(); } catch (e) { toast(errMsg(e), true); return; }
+  INFO = info;
+  renderHome(); renderShotKbd(); renderSeltrInfo();
   $('#ver').textContent = 'v' + info.version;
   $('#hk-list').innerHTML = info.hotkeys.map(h => `<div class="hk-row"><span>${esc(h.action)}</span><span>${h.keys.split('+').map(k => `<kbd>${esc(k)}</kbd>`).join(' + ')}
     ${h.ok ? '<span class="ok" style="margin-left:8px">已启用</span>' : '<span class="err" style="margin-left:8px">被其他程序占用</span>'}</span></div>`).join('');
@@ -680,9 +696,9 @@ $('#set-quit').addEventListener('click', async () => { if (await ask('退出后�
 /* ------------------------------------------------------------ init */
 document.addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea, pre')) e.preventDefault(); });
 window.addEventListener('load', () => {
+  renderHome();
   loadInfo();
   API().IsRecording().then(r => r && setRecUI(true)).catch(() => {});
-  $('#kw').focus();
 });
 
 /* ------------------------------------------------------------ 离线 AI（识字 / 翻译 / 改写 / 转文档 / 去水印 / 会议记录） */
@@ -731,7 +747,7 @@ async function openShotAI(autoOcr) {
   try { s = await API().GetLastShot(); } catch { return; }
   SA.path = s.path; SA.ocr = null;
   $('#shot-ai').classList.remove('hidden');
-  $('#sa-img').src = s.url; $('#sa-layer').innerHTML = ''; $('#sa-text').value = ''; $('#sa-res').value = '';
+  $('#sa-img').src = s.url; $('#sa-layer').innerHTML = ''; $('#sa-text').value = ''; $('#sa-res').value = ''; $('#sa-links').classList.add('hidden');
   if (autoOcr) shotOCR();
 }
 function renderTextLayer(r) {
@@ -754,6 +770,9 @@ async function shotOCR() {
   const r = await aiRun('ocr', { path: SA.path }, $('#sa-prog'));
   SA.ocr = r;
   $('#sa-text').value = r.text;
+  const links = (r.links || []).filter(l => l.url || l.text);
+  $('#sa-links').innerHTML = links.length ? '链接：' + links.map(l => `<a data-url="${esc(linkURL(l))}" title="打开">${esc(l.text || l.url)}</a>`).join('') : '';
+  $('#sa-links').classList.toggle('hidden', !links.length);
   if ($('#sa-img').complete) renderTextLayer(r); else $('#sa-img').onload = () => renderTextLayer(r);
   if (!r.text) toast('没有识别到文字');
 }
@@ -776,8 +795,15 @@ $('#sa-ocr').addEventListener('click', () => shotOCR().catch(() => {}));
 $('#sa-tr-en').addEventListener('click', () => shotLLM('translate', { direction: 'en2zh' }).catch(() => {}));
 $('#sa-tr-zh').addEventListener('click', () => shotLLM('translate', { direction: 'zh2en' }).catch(() => {}));
 $('#sa-rw').addEventListener('click', () => shotLLM('rewrite', { preset: $('#sa-preset').value, instruction: $('#sa-instr').value }).catch(() => {}));
-on('shot:done', ev => {
+on('shot:done', async ev => {
   if (ev.action === 'ocr') { showView('shot'); openShotAI(true); }
+  else if (ev.action === 'translate') {
+    showView('shot'); await openShotAI(false);
+    shotLLM('translate', { direction: 'auto' }).catch(() => {});
+  } else if (ev.action === 'rewrite') {
+    showView('shot'); await openShotAI(false);
+    shotOCR().then(() => { $('#sa-preset').focus(); toast('选择改写方式（或填写自定义要求）后点“改写文字”'); }).catch(() => {});
+  }
   else if (ev.action === 'copy' || ev.action === 'save' || ev.action === 'desktop') openShotAI(false);
   if (ev.action === 'desktop' && ev.path) toast('已保存到桌面：' + baseName(ev.path));
 });
@@ -804,10 +830,6 @@ $$('[data-ocr]').forEach(b => b.addEventListener('click', async () => {
     out.classList.remove('hidden');
   } catch { }
 }));
-document.addEventListener('click', e => {
-  const o = e.target.closest('[data-open]'); if (o) call('OpenPath', o.dataset.open).catch(() => {});
-  const f = e.target.closest('[data-folder]'); if (f) call('ShowInFolder', f.dataset.folder).catch(() => {});
-});
 
 /* ---- 去水印 ---- */
 const IP = { file: '', drawing: false };
@@ -906,3 +928,299 @@ document.addEventListener('click', async e => {
   const d = e.target.closest('[data-ai-del]'); if (d && await ask('删除该组件？以后使用时需要重新下载。')) { await call('AIRemove', d.dataset.aiDel); loadAI(); }
 });
 document.addEventListener('change', e => { if (e.target.id === 'ai-llm') call('SetAILLM', e.target.value).then(() => toast('已切换')); });
+
+/* ============================================================ v0.2：首页 / 划词翻译 / AI 问答 */
+function linkURL(l) {
+  const t = String(l.url || l.text || '');
+  if (l.kind === 'email' || (/^[^\s@]+@[^\s@]+$/.test(t) && !/^https?:/i.test(t))) return 'mailto:' + t;
+  return /^[a-z]+:\/\//i.test(t) ? t : 'https://' + t;
+}
+function openURL(u) { try { RT().BrowserOpenURL(u); } catch (e) { toast(errMsg(e), true); } }
+document.addEventListener('click', e => { const a = e.target.closest('[data-url]'); if (a) { e.preventDefault(); openURL(a.dataset.url); } });
+
+/* 快捷键显示：macOS 用符号（⌘⇧A），Windows 用 Ctrl+Shift+A */
+function hkShort(name) {
+  if (!name) return '';
+  if (!IS_MAC) return name;
+  return name.replace(/⌘ Command/g, '⌘').replace(/⇧ Shift/g, '⇧').replace(/⌥ Option/g, '⌥').replace(/⌃ Control/g, '⌃')
+    .replace(/\+/g, '').replace(/Space/, ' Space');
+}
+function hkFor(id) { return INFO && (INFO.hotkeys || []).find(h => h.id === id); }
+function hkBadge(id) {
+  const h = hkFor(id);
+  if (!h) return '';
+  return `<span class="hk-badge${h.ok ? '' : ' bad'}" title="${h.ok ? '全局快捷键' : '快捷键被其他程序占用'}">${esc(hkShort(h.keys))}</span>`;
+}
+function hkKbd(id) {
+  const h = hkFor(id);
+  if (!h) return '';
+  return h.keys.split('+').map(k => `<kbd>${esc(k)}</kbd>`).join(' + ');
+}
+
+/* ---- 首页 ---- */
+const ICONS = {
+  shot: ['#0a84ff', '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/>'],
+  ocr: ['#34c759', '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 9h8M12 9v7"/>'],
+  show: ['#5e5ce6', '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'],
+  clip: ['#ff9f0a', '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/>'],
+  trans: ['#ff375f', '<path d="M4 5h8M8 3v2M6 5c0 4 2 7 6 8M10 5c-.5 3-2.5 6-6 8"/><path d="M13 21l4-9 4 9M14.5 18h5"/>'],
+  chat: ['#af52de', '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/>'],
+  record: ['#ff3b30', '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>'],
+  convert: ['#007aff', '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14h6M12 11l3 3-3 3"/>'],
+  doc: ['#30b0c7', '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/>'],
+  inpaint: ['#a2845e', '<path d="M15 4l5 5-9 9H6v-5z"/><path d="M4 20h16"/>'],
+  meeting: ['#64d2ff', '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'],
+};
+const HOME_CARDS = [
+  { id: 'shot', name: '截图保存', desc: '框选屏幕任意区域，一键复制、保存到桌面，或识字 / 翻译 / 改写', act: () => API().StartScreenshot() },
+  { id: 'ocr', name: 'OCR 文字识别', desc: '截图后识别中英文和网址，文字可直接选中复制', pill: '本机离线', act: () => API().StartOCRScreenshot() },
+  { id: 'show', name: '超级搜索', desc: '按文件名或文档内容搜索整台电脑，结果实时出现', extra: 'index', act: () => showView('search') },
+  { id: 'clip', name: '超级复制', desc: '自动记录最近 100 条复制的文字和图片，随时找回', act: () => showView('clipboard') },
+  { id: 'trans', name: '划词翻译', desc: '选中任意文字即可中英互译', pill: '本机离线', act: () => showView('seltr') },
+  { id: 'chat', name: 'AI 问答', desc: '默认用本地大模型离线问答，也可接入豆包、DeepSeek 等', act: () => showView('chat') },
+];
+const MORE_CARDS = [
+  { id: 'record', name: '录屏', desc: '录制全屏或区域，保存为 MP4', view: 'record' },
+  { id: 'convert', name: '转 Word', desc: 'PDF、扫描件、Markdown 转 Word', view: 'convert' },
+  { id: 'doc', name: '图片转 Word / Excel', desc: '保留排版，表格变成真实单元格', view: 'ocr' },
+  { id: 'inpaint', name: '去水印', desc: '画笔涂抹，AI 自动修补', view: 'inpaint' },
+  { id: 'meeting', name: '会议记录', desc: '录音转分角色逐字稿和纪要', view: 'meeting' },
+];
+let indexedCount = null;
+function greeting() {
+  const d = new Date(), h = d.getHours();
+  const line = h < 5 ? '夜深了，早点休息' : h < 11 ? '早上好，今天也要元气满满' : h < 13 ? '中午好，记得休息一下' :
+    h < 18 ? '下午好，来杯茶提提神' : '晚上好，辛苦了一天';
+  const wk = '日一二三四五六'[d.getDay()];
+  return `${line} · ${d.getMonth() + 1} 月 ${d.getDate()} 日 星期${wk}`;
+}
+function cardHtml(c, more) {
+  const [color, path] = ICONS[c.id];
+  let foot = '';
+  if (!more) {
+    foot = hkBadge(c.id);
+    if (c.pill) foot += `<span class="pill">${c.pill}</span>`;
+    if (c.extra === 'index') {
+      const t = indexedCount == null ? '' : indexedCount >= 0 ? `已索引 ${indexedCount.toLocaleString()} 个文件` : '实时搜索，无需建索引';
+      if (t) foot += `<span class="pill blue">${t}</span>`;
+    }
+  }
+  return `<div class="home-card" data-card="${c.id}">
+    <div class="hc-top"><div class="hc-icon" style="background:${color}"><svg viewBox="0 0 24 24">${path}</svg></div><div class="hc-name">${c.name}</div></div>
+    <div class="hc-desc">${c.desc}</div>${foot ? `<div class="hc-foot">${foot}</div>` : ''}</div>`;
+}
+function renderHome() {
+  $('#home-sub').textContent = greeting();
+  $('#home-grid').innerHTML = HOME_CARDS.map(c => cardHtml(c, false)).join('');
+  $('#home-more').innerHTML = MORE_CARDS.map(c => cardHtml(c, true)).join('');
+  if (indexedCount == null && !renderHome.loading && API() && API().GetIndexedCount) {
+    renderHome.loading = true;
+    API().GetIndexedCount().then(n => { indexedCount = n; renderHome(); }).catch(() => { indexedCount = -2; });
+  }
+}
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-card]'); if (!c) return;
+  const k = c.dataset.card;
+  const hc = HOME_CARDS.find(x => x.id === k); if (hc) { hc.act(); return; }
+  const mc = MORE_CARDS.find(x => x.id === k); if (mc) showView(mc.view);
+});
+setInterval(() => { if (currentView === 'home') $('#home-sub').textContent = greeting(); }, 60000);
+function renderShotKbd() {
+  const a = hkFor('shot'), o = hkFor('ocr');
+  $('#shot-kbd').innerHTML = (a ? `随时按 ${hkKbd('shot')} 截图` : '') + (o ? `，${hkKbd('ocr')} 截图识字` : '');
+}
+
+/* ---- 划词翻译 ---- */
+let seltrDir = 'auto';
+const seltrHist = [];
+function renderSeltrInfo() {
+  if (!INFO) return;
+  $('#seltr-on').checked = !!INFO.selTrans;
+  $('#seltr-ax').innerHTML = INFO.axOk ? '<span class="ok">已允许</span>' : '<span class="err">未允许</span>';
+  $('#seltr-ax-btn').classList.toggle('hidden', !!INFO.axOk);
+  $('#seltr-hk').innerHTML = hkKbd('trans');
+  if (!IS_MAC) $('#seltr-desc').textContent = '在任意程序中选中文字，按快捷键即可翻译，自动识别中文 ⇄ 英文。使用本机离线大模型，不联网';
+}
+$('#seltr-on').addEventListener('change', async e => {
+  await call('SetSelTranslate', e.target.checked).catch(() => {});
+  toast(e.target.checked ? '已开启：选中文字后会出现“译”按钮' : '已关闭“译”按钮（仍可用快捷键翻译）');
+  setTimeout(loadInfo, 800);
+});
+$('#seltr-ax-btn').addEventListener('click', async () => {
+  const ok = await call('RequestAccessibility').catch(() => false);
+  if (!ok) toast('请在“系统设置 → 隐私与安全性 → 辅助功能”中打开“花菜桌面工具箱”，然后回到这里', false, 6000);
+  setTimeout(loadInfo, 1500);
+});
+$$('#seltr-dir .seg-btn').forEach(b => b.addEventListener('click', () => {
+  seltrDir = b.dataset.dir;
+  $$('#seltr-dir .seg-btn').forEach(x => x.classList.toggle('active', x === b));
+}));
+async function seltrTranslate() {
+  const text = $('#seltr-src').value.trim();
+  if (!text) { toast('请输入要翻译的文字', true); return; }
+  if (!(await aiReady('translate'))) return;
+  $('#seltr-out').value = '';
+  try {
+    const r = await aiRun('translate', { text, direction: seltrDir }, $('#seltr-prog'), d => { $('#seltr-out').value = d.text || ''; });
+    $('#seltr-out').value = r.text;
+    addSeltrHist(text, r.text, r.direction);
+  } catch { }
+}
+function addSeltrHist(src, out, dir) {
+  seltrHist.unshift({ src, out, dir });
+  seltrHist.length = Math.min(seltrHist.length, 10);
+  $('#seltr-hist-card').classList.remove('hidden');
+  $('#seltr-hist').innerHTML = seltrHist.map(h => `<div class="hist-row"><div class="src">${esc(h.src.slice(0, 200))}</div><div>${esc(h.out)}</div></div>`).join('');
+}
+$('#seltr-go').addEventListener('click', seltrTranslate);
+$('#seltr-src').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); seltrTranslate(); } });
+on('seltr:text', ev => {
+  showView('seltr');
+  if (ev.error) { toast(ev.error, true); return; }
+  $('#seltr-src').value = ev.text || '';
+  seltrTranslate();
+});
+on('seltr:done', ev => addSeltrHist(ev.src, ev.text, ev.direction));
+
+/* ---- AI 问答 ---- */
+const CH = { id: '', conv: null, list: [], running: {}, cfg: null, streaming: '' };
+function mdLite(t) {
+  const parts = String(t || '').split(/```/);
+  return parts.map((p, i) => {
+    if (i % 2) { const nl = p.indexOf('\n'); return `<pre><code>${esc(nl >= 0 ? p.slice(nl + 1) : p)}</code></pre>`; }
+    return esc(p).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+      .replace(/^#{1,6}\s*(.+)$/gm, '<b>$1</b>').replace(/\n/g, '<br>');
+  }).join('');
+}
+async function chatLoadCfg() {
+  try { CH.cfg = await API().ChatGetConfig(); } catch (e) { return; }
+  const p = CH.cfg.providers.find(x => x.id === CH.cfg.provider) || CH.cfg.providers[0];
+  const pr = CH.cfg.profiles[p.id] || {};
+  $('#chat-model').textContent = p.local ? '本地模型（离线）' : `${p.name} · ${pr.model || ''}${pr.hasKey ? '' : '（未填写 API Key）'}`;
+}
+async function chatOpen() {
+  chatLoadCfg();
+  await chatLoadList();
+  if (CH.id && !CH.list.find(x => x.id === CH.id) && !CH.running[CH.id]) CH.id = '';
+  if (CH.id) await chatSelect(CH.id); else chatRender();
+  setTimeout(() => $('#chat-text').focus(), 50);
+}
+async function chatLoadList() {
+  try { CH.list = await API().ChatList() || []; } catch { CH.list = []; }
+  $('#chat-list').innerHTML = CH.list.length ? CH.list.map(c => `<div class="chat-item${c.id === CH.id ? ' active' : ''}" data-chat="${esc(c.id)}">
+    <span class="t">${esc(c.title)}</span><span class="d">${ago(c.updated)}</span><button class="x" data-chat-del="${esc(c.id)}" title="删除">✕</button></div>`).join('')
+    : '<div class="chat-empty-list">还没有对话</div>';
+}
+async function chatSelect(id) {
+  CH.id = id;
+  try { CH.conv = await API().ChatLoad(id); } catch (e) { CH.conv = null; CH.id = ''; }
+  CH.streaming = '';
+  $$('.chat-item').forEach(x => x.classList.toggle('active', x.dataset.chat === CH.id));
+  chatRender();
+}
+function chatRender() {
+  const box = $('#chat-msgs');
+  const msgs = (CH.conv && CH.conv.id === CH.id) ? CH.conv.messages : [];
+  $('#chat-title').textContent = CH.conv && CH.conv.id === CH.id ? CH.conv.title : '新对话';
+  if (!msgs.length && !CH.running[CH.id]) {
+    box.innerHTML = `<div class="chat-welcome"><div class="big">💬</div><div>有什么可以帮你？</div>
+      <div class="small-note">默认使用本机离线大模型；点右上角“模型与 API Key”可改用豆包、DeepSeek、通义千问等云端模型（需要你自己的 API Key）。</div></div>`;
+  } else {
+    box.innerHTML = msgs.map((m, i) => `<div class="msg ${m.role}"><div><div class="bubble${m.error ? ' err' : ''}">${m.role === 'user' ? esc(m.content) : mdLite(m.content)}</div>
+      ${m.role === 'assistant' ? `<div class="meta"><span>${esc(m.model || '')}</span><a data-chat-copy="${i}">复制</a></div>` : ''}</div></div>`).join('') +
+      (CH.running[CH.id] ? `<div class="msg assistant"><div><div class="bubble typing" id="chat-stream">${mdLite(CH.streaming)}</div></div></div>` : '');
+  }
+  box.scrollTop = box.scrollHeight;
+  const run = !!CH.running[CH.id];
+  $('#chat-send').classList.toggle('hidden', run);
+  $('#chat-stop').classList.toggle('hidden', !run);
+}
+async function chatSend() {
+  const t = $('#chat-text').value.trim();
+  if (!t || CH.running[CH.id]) return;
+  try {
+    const id = await API().ChatSend(CH.id, t);
+    $('#chat-text').value = '';
+    CH.running[id] = true; CH.streaming = '';
+    if (id !== CH.id) { CH.id = id; }
+    CH.conv = await API().ChatLoad(id);
+    chatRender();
+    chatLoadList();
+  } catch (e) { toast(errMsg(e), true); }
+}
+$('#chat-send').addEventListener('click', chatSend);
+$('#chat-stop').addEventListener('click', () => { if (CH.id) API().ChatStop(CH.id); });
+$('#chat-text').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); }
+});
+$('#chat-new').addEventListener('click', () => { CH.id = ''; CH.conv = null; CH.streaming = ''; $$('.chat-item').forEach(x => x.classList.remove('active')); chatRender(); $('#chat-text').focus(); });
+on('chat:delta', ev => {
+  if (ev.id !== CH.id) return;
+  CH.streaming = ev.text || '';
+  const el = $('#chat-stream');
+  if (el) { el.innerHTML = mdLite(CH.streaming); const b = $('#chat-msgs'); b.scrollTop = b.scrollHeight; }
+});
+on('chat:done', async ev => {
+  delete CH.running[ev.id];
+  if (ev.error && ev.id === CH.id && currentView !== 'chat') toast(ev.error, true);
+  if (ev.id === CH.id) { try { CH.conv = await API().ChatLoad(ev.id); } catch { } CH.streaming = ''; chatRender(); }
+  if (currentView === 'chat') chatLoadList();
+});
+document.addEventListener('click', async e => {
+  const del = e.target.closest('[data-chat-del]');
+  if (del) {
+    e.stopPropagation();
+    if (!(await ask('删除这个对话？'))) return;
+    await call('ChatDelete', del.dataset.chatDel).catch(() => {});
+    if (del.dataset.chatDel === CH.id) { CH.id = ''; CH.conv = null; chatRender(); }
+    chatLoadList(); return;
+  }
+  const it = e.target.closest('[data-chat]'); if (it) { chatSelect(it.dataset.chat); return; }
+  const cp = e.target.closest('[data-chat-copy]');
+  if (cp && CH.conv) { const m = CH.conv.messages[+cp.dataset.chatCopy]; if (m) call('CopyText', m.content).then(() => toast('已复制')); }
+});
+
+/* ---- 模型与 API Key ---- */
+function cfgFill(pid) {
+  const c = CH.cfg, p = c.providers.find(x => x.id === pid) || c.providers[0], pr = c.profiles[p.id] || {};
+  $('#cfg-local-note').classList.toggle('hidden', !p.local);
+  $('.cfg-cloud').classList.toggle('hidden', !!p.local);
+  $('#cfg-key').value = '';
+  $('#cfg-key').placeholder = pr.hasKey ? '已保存（不显示；留空则继续使用）' : '粘贴你的 API Key';
+  $('#cfg-key-link').classList.toggle('hidden', !p.keyURL);
+  $('#cfg-key-link').dataset.url = p.keyURL || '';
+  $('#cfg-model').value = pr.model || p.model || '';
+  $('#cfg-model').placeholder = p.modelHint || '';
+  $('#cfg-url').value = pr.baseURL || p.baseURL || '';
+  $('#cfg-url').placeholder = 'https://…/v1';
+  $('#cfg-test').textContent = '';
+}
+async function cfgOpen() {
+  await chatLoadCfg();
+  if (!CH.cfg) return;
+  $('#cfg-provider').innerHTML = CH.cfg.providers.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('#cfg-provider').value = CH.cfg.provider;
+  $('#cfg-system').value = CH.cfg.system || CH.cfg.defaultSystem;
+  cfgFill(CH.cfg.provider);
+  $('#cfg-modal').classList.remove('hidden');
+}
+function cfgReq() {
+  return { provider: $('#cfg-provider').value, model: $('#cfg-model').value, baseURL: $('#cfg-url').value, system: $('#cfg-system').value, apiKey: $('#cfg-key').value };
+}
+$('#chat-cfg').addEventListener('click', cfgOpen);
+$('#cfg-provider').addEventListener('change', e => cfgFill(e.target.value));
+$('#cfg-cancel').addEventListener('click', () => $('#cfg-modal').classList.add('hidden'));
+$('#cfg-modal').addEventListener('keydown', e => { if (e.key === 'Escape') $('#cfg-modal').classList.add('hidden'); });
+$('#cfg-test-btn').addEventListener('click', async () => {
+  const b = $('#cfg-test-btn'); b.disabled = true; b.textContent = '测试中…';
+  $('#cfg-test').innerHTML = '正在连接…';
+  try { const r = await API().ChatTest(cfgReq()); $('#cfg-test').innerHTML = `<span class="ok">✔ 连接成功</span>　${esc(r)}`; }
+  catch (e) { $('#cfg-test').innerHTML = `<span class="err">✕ ${esc(errMsg(e))}</span>`; }
+  b.disabled = false; b.textContent = '测试连接';
+});
+$('#cfg-save').addEventListener('click', async () => {
+  try { await API().ChatSaveConfig(cfgReq()); } catch (e) { $('#cfg-test').innerHTML = `<span class="err">✕ ${esc(errMsg(e))}</span>`; return; }
+  $('#cfg-modal').classList.add('hidden');
+  toast('已保存');
+  chatLoadCfg();
+});

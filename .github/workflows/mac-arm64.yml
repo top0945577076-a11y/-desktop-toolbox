@@ -1,0 +1,162 @@
+name: macOS arm64：构建 DMG + 启动自检 + AI 冒烟测试
+
+# 手动运行（Actions → 本工作流 → Run workflow）。在 Apple 芯片运行器上：
+#   1. go vet（含 cgo）与单元测试；
+#   2. scripts/build-macos.sh arm64：打包 .app（ad-hoc 签名）与 DMG，并运行程序的 --selftest（不启动界面）；
+#   3. 挂载 DMG，检查签名 / 图标 / 资源，然后真正启动程序（DT_GUI_SELFTEST）：检查界面启动、全局快捷键注册、菜单栏、AI 引擎；
+#   4. 按 internal/aiengine/manifest.json 真实下载 darwin-arm64 组件，用 .app 内置的 Python 运行 AI 引擎冒烟测试：
+#      必测：截图识字（OCR）、翻译（Qwen3-1.7B，llama.cpp Metal）、去水印（LaMa）、AI 问答；
+#      选测（失败不影响结果）：图片转 Word / Excel、扫描 PDF 转 Word、会议转写 + 说话人分离、改写、会议纪要。
+# 若 arm64 运行器排不上队，可把 runner 改为 macos-15-intel：此时 arm64 只交叉编译，第 2～4 步的运行时测试会跳过。
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "运行器（Apple 芯片：macos-15 / macos-14 / macos-26；排不上队时用 macos-15-intel 交叉编译）"
+        default: "macos-15"
+      llm:
+        description: "冒烟测试用大模型组件"
+        default: "llm-1.7b"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27.x"
+  WAILS_VERSION: "v2.17.1"
+  PBS_TAG: "20261110"
+  PY_VER: "3.12.16"
+
+jobs:
+  mac:
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 90
+    env:
+      LLM: ${{ inputs.llm || 'llm-1.7b' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 运行器信息
+        run: |
+          uname -a; sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize hw.ncpu
+          echo "NATIVE=$([ "$(uname -m)" = arm64 ] && echo 1 || echo 0)" >> "$GITHUB_ENV"
+      - name: 安装 Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+      - name: go vet（cgo）+ 单元测试
+        run: |
+          go vet ./internal/...
+          go vet -tags desktop,production .
+          go test ./internal/...
+      - name: 缓存 Python / FFmpeg 下载
+        uses: actions/cache@v4
+        with:
+          path: third_party/mac-dl
+          key: mac-dl-arm64-${{ env.PBS_TAG }}-${{ env.PY_VER }}-v1
+      - name: 构建 .app 与 DMG（含 --selftest）
+        run: bash scripts/build-macos.sh arm64
+      - name: 检查 DMG（挂载、签名、图标、资源）
+        run: |
+          DMG="$(ls dist/*-macOS-arm64.dmg)"; echo "$DMG"; ls -la "$DMG"
+          MNT="$(mktemp -d)"
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT"
+          ls -la "$MNT"
+          APP="$MNT/花菜桌面工具箱.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" -c "Print :CFBundleShortVersionString" -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist"
+          lipo -archs "$APP/Contents/MacOS/DesktopToolbox"
+          test -f "$APP/Contents/Resources/iconfile.icns" && test -f "$APP/Contents/Resources/ai-engine/dtai_main.py"
+          test -f "$MNT/.VolumeIcon.icns" && echo "卷图标存在"
+          du -sh "$APP"
+          hdiutil detach "$MNT"
+      - name: 启动程序自检（界面 / 快捷键 / 菜单栏 / AI 引擎）
+        if: env.NATIVE == '1'
+        run: |
+          APP="$PWD/build/macos/out-arm64/花菜桌面工具箱.app"
+          REP="$RUNNER_TEMP/gui-selftest.json"
+          DT_GUI_SELFTEST="$REP" "$APP/Contents/MacOS/DesktopToolbox" > "$RUNNER_TEMP/gui.log" 2>&1 &
+          PID=$!
+          for i in $(seq 1 120); do [ -f "$REP" ] && break; sleep 1; done
+          sleep 3
+          if kill -0 $PID 2>/dev/null; then echo "程序在报告后没有退出，强制结束"; kill $PID || true; fi
+          cat "$RUNNER_TEMP/gui.log" | tail -30 || true
+          test -f "$REP" || { echo "没有生成自检报告（程序可能启动失败）"; exit 1; }
+          cat "$REP"
+          python3 - "$REP" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          bad = []
+          if r.get("hotkeysFailed"): bad.append("快捷键注册失败：%s" % r["hotkeysFailed"])
+          if r.get("initErrors"): bad.append("初始化错误：%s" % r["initErrors"])
+          if not isinstance(r.get("engine"), dict): bad.append("AI 引擎：%s" % r.get("engine"))
+          if not r.get("python") or not r.get("ffmpeg"): bad.append("内置 Python / FFmpeg 缺失")
+          if r.get("version") != "0.2.0": bad.append("版本号 %s" % r.get("version"))
+          print("\n".join(bad) or "界面启动自检通过")
+          sys.exit(1 if bad else 0)
+          PY
+      - name: 缓存 AI 组件下载
+        if: env.NATIVE == '1'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ai/.downloads
+          key: ai-dl-mac-arm64-${{ env.LLM }}-${{ hashFiles('internal/aiengine/manifest.json') }}
+      - name: 下载 AI 组件（darwin-arm64，真实清单）
+        if: env.NATIVE == '1'
+        run: |
+          go build -o "$RUNNER_TEMP/dtai" ./internal/aiengine/cmd/dtai
+          "$RUNNER_TEMP/dtai" list
+          time "$RUNNER_TEMP/dtai" install -root "$RUNNER_TEMP/ai" py-ort py-ocr m-lama llama "$LLM"
+          du -sh "$RUNNER_TEMP/ai"/*/* || true
+          ls "$RUNNER_TEMP/ai/bin/llama" | head -20
+      - name: AI 冒烟测试（必测：识字 / 翻译 / 去水印 / AI 问答）
+        if: env.NATIVE == '1'
+        run: |
+          APP="$PWD/build/macos/out-arm64/花菜桌面工具箱.app"
+          export DT_AI_ROOT="$RUNNER_TEMP/ai" DT_AI_OUT="$RUNNER_TEMP/ai-out" DT_AI_LLM="$LLM"
+          export DT_TEST_PYTHON="$APP/Contents/Resources/python/bin/python3" DT_FFMPEG="$APP/Contents/Resources/ffmpeg/ffmpeg"
+          mkdir -p "$DT_AI_OUT"
+          "$DT_TEST_PYTHON" -B -s ai-engine/dtai_main.py selftest --root "$DT_AI_ROOT"
+          go test -count=1 -v -timeout 40m -run 'TestEngineSmoke/(selftest|截图识字|翻译|AI问答|去水印)$' ./internal/aiengine/ 2>&1 | tee "$DT_AI_OUT/engine-smoke-required.log"
+          test "${PIPESTATUS[0]}" = 0
+      - name: AI 冒烟测试（选测：图片转 Word/Excel、扫描 PDF、会议转写、改写、纪要）
+        if: env.NATIVE == '1'
+        continue-on-error: true
+        run: |
+          APP="$PWD/build/macos/out-arm64/花菜桌面工具箱.app"
+          export DT_AI_ROOT="$RUNNER_TEMP/ai" DT_AI_OUT="$RUNNER_TEMP/ai-out" DT_AI_LLM="$LLM"
+          export DT_TEST_PYTHON="$APP/Contents/Resources/python/bin/python3" DT_FFMPEG="$APP/Contents/Resources/ffmpeg/ffmpeg"
+          "$RUNNER_TEMP/dtai" install -root "$DT_AI_ROOT" m-table py-speech m-asr m-diar
+          mkdir -p "$RUNNER_TEMP/media"
+          curl -fsSL -o "$RUNNER_TEMP/media/4spk.wav" https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main/0-four-speakers-zh.wav
+          "$DT_FFMPEG" -v error -y -f lavfi -i color=c=black:s=320x240:d=57 -i "$RUNNER_TEMP/media/4spk.wav" -shortest -c:v libx264 -c:a aac "$RUNNER_TEMP/media/会议录屏.mp4"
+          "$DT_TEST_PYTHON" -c "import fitz,sys; d=fitz.open(); [d.new_page(width=595,height=842).insert_image(fitz.Rect(20,20,575,520), filename=sys.argv[1]) for i in range(2)]; d.save(sys.argv[2])" ai-engine/tests/samples/doc_table.png "$RUNNER_TEMP/media/扫描件.pdf"
+          export DT_AI_AUDIO="$RUNNER_TEMP/media/会议录屏.mp4" DT_AI_SCANNED_PDF="$RUNNER_TEMP/media/扫描件.pdf"
+          go test -count=1 -v -timeout 40m -run 'TestEngineSmoke' ./internal/aiengine/ 2>&1 | tee "$DT_AI_OUT/engine-smoke-full.log"
+          test "${PIPESTATUS[0]}" = 0
+      - name: 上传 DMG
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-arm64-dmg
+          path: dist/*.dmg
+          compression-level: 0
+          retention-days: 30
+      - name: 上传测试输出
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-arm64-test-results
+          path: |
+            dist/selftest-*.json
+            ${{ runner.temp }}/gui-selftest.json
+            ${{ runner.temp }}/gui.log
+            ${{ runner.temp }}/ai-out
+          retention-days: 14

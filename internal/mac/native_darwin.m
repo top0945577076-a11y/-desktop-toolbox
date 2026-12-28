@@ -1,6 +1,6 @@
 //go:build darwin && cgo
 
-// 桌面工具箱 macOS 原生层：全局热键（Carbon）、菜单栏图标、剪贴板、屏幕录制权限、
+// 花菜桌面工具箱 macOS 原生层：全局热键（Carbon）、菜单栏图标、剪贴板、屏幕录制权限、
 // 区域选择遮罩、录屏悬浮条。使用 ARC（见 mac_darwin.go 的 CFLAGS）。
 // 所有 AppKit 操作都在主线程执行（Wails 在主线程运行 NSApplication）。
 
@@ -234,6 +234,18 @@ void dtTraySetTitle(const char *title) {
         } else {
             dtStatusItem.button.title = t.length ? t : @"工具箱";
         }
+    });
+}
+
+void dtTraySetIcon(const void *png, int len) {
+    NSData *d = [NSData dataWithBytes:png length:(NSUInteger)len];
+    dtMainAsync(^{
+        NSImage *img = [[NSImage alloc] initWithData:d];
+        if (img == nil || dtStatusItem == nil) return;
+        img.size = NSMakeSize(18, 18);
+        img.template = YES;
+        dtStatusItem.button.image = img;
+        dtStatusItem.button.imagePosition = NSImageLeft;
     });
 }
 

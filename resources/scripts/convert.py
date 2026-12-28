@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""桌面工具箱 - 文档格式转换脚本 (由 Go 主程序调用，使用随附的嵌入式 Python 运行)
+"""花菜桌面工具箱 - 文档格式转换脚本 (由 Go 主程序调用，使用随附的嵌入式 Python 运行)
 
 用法:
     python convert.py --mode pdf2docx --input a.pdf --output a.docx

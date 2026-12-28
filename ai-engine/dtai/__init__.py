@@ -1,4 +1,4 @@
-"""桌面工具箱 离线 AI 引擎（dtai）。
+"""花菜桌面工具箱 离线 AI 引擎（dtai）。
 
 由主程序用内置 Python 3.12 启动（`python -m dtai serve --root <ai 数据目录>`），通过 stdin/stdout
 逐行 JSON 通信。所有模型均在本机运行，首次使用时由主程序下载到 <root>，之后完全离线。

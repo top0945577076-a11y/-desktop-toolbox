@@ -1,4 +1,4 @@
-// 桌面工具箱 macOS 原生层（Objective-C，实现见 native_darwin.m）。
+// 花菜桌面工具箱 macOS 原生层（Objective-C，实现见 native_darwin.m）。
 // 只包含声明：Go 侧的 //export 回调与这些声明在同一个 cgo 文件中。
 #ifndef DT_NATIVE_H
 #define DT_NATIVE_H
@@ -43,5 +43,24 @@ void dtScreenUnderMouse(double *w, double *h, double *scale, int *displayIndex);
 // 录屏悬浮条
 void dtShowRecordingBar(double startedUnix);
 void dtHideRecordingBar(void);
+
+// 菜单栏图标图片（PNG，模板图：系统按深浅色自动着色）
+void dtTraySetIcon(const void *png, int len);
+
+// ---- v0.2：截图悬浮工具栏 / 轻提示 / 划词翻译 / 钥匙串（实现见 ext_darwin.m）
+void dtShowHUD(const char *text);
+void dtShowActionBar(const char *labels);
+void dtHideActionBar(void);
+int dtAXTrusted(int prompt);
+char *dtSelectedText(void);
+void dtPostCopy(void);
+void dtMouseLocation(double *x, double *y);
+void dtSelMonitor(int on);
+void dtShowTransPopup(double x, double y, const char *src);
+void dtSetTransPopup(const char *text, const char *status, const char *action);
+void dtHideTransPopup(void);
+int dtKeychainSet(const char *service, const char *account, const void *data, int len);
+int dtKeychainGet(const char *service, const char *account, void **out, int *outLen);
+int dtKeychainDelete(const char *service, const char *account);
 
 #endif

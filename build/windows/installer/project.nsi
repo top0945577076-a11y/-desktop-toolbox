@@ -3,14 +3,14 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
 ####
-## 桌面工具箱 安装程序（由 `wails build -nsis` 调用，wails_tools.nsh 由 wails 自动生成）
+## 花菜桌面工具箱 安装程序（由 `wails build -nsis` 调用，wails_tools.nsh 由 wails 自动生成）
 ## 额外安装 resources 目录（内置 Python 转换组件、FFmpeg 录屏组件）。
 ## 资源目录由 scripts/build.sh 准备到 build/stage/resources。
 ####
 !define INFO_PROJECTNAME    "DesktopToolbox"
 !define INFO_COMPANYNAME    "DesktopToolbox"
-!define INFO_PRODUCTNAME    "桌面工具箱"
-!define INFO_PRODUCTVERSION "0.1.0"
+!define INFO_PRODUCTNAME    "花菜桌面工具箱"
+!define INFO_PRODUCTVERSION "0.2.0"
 !define INFO_COPYRIGHT      "Copyright © 2026"
 !define PRODUCT_EXECUTABLE  "DesktopToolbox.exe"
 !define UNINST_KEY_NAME     "DesktopToolbox"
@@ -38,7 +38,7 @@ ManifestDPIAware true
 !define MUI_ABORTWARNING
 
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "立即运行 桌面工具箱"
+!define MUI_FINISHPAGE_RUN_TEXT "立即运行 花菜桌面工具箱"
 !define MUI_FINISHPAGE_RUN_FUNCTION LaunchAsUser
 
 !insertmacro MUI_PAGE_WELCOME
@@ -63,7 +63,7 @@ ShowUninstDetails show
 Function .onInit
    !insertmacro wails.checkArchitecture
    ${IfNot} ${AtLeastWin10}
-     MessageBox MB_OK|MB_ICONSTOP "桌面工具箱需要 Windows 10 或更高版本。"
+     MessageBox MB_OK|MB_ICONSTOP "花菜桌面工具箱需要 Windows 10 或更高版本。"
      Abort
    ${EndIf}
 FunctionEnd
@@ -96,6 +96,9 @@ Section
 
     WriteRegStr HKLM "Software\DesktopToolbox" "InstallDir" "$INSTDIR"
 
+    ; v0.1 的快捷方式名称为“桌面工具箱”，升级时删除
+    Delete "$SMPROGRAMS\桌面工具箱.lnk"
+    Delete "$DESKTOP\桌面工具箱.lnk"
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 

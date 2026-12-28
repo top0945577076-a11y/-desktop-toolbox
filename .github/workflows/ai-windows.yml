@@ -11,12 +11,6 @@ on:
       llm:
         description: "测试用大模型组件（llm-0.6b / llm-1.7b / llm-4b）"
         default: "llm-0.6b"
-  push:
-    branches: [feature/ai-offline]
-    paths:
-      - "ai-engine/**"
-      - "internal/aiengine/**"
-      - ".github/workflows/ai-windows.yml"
 
 permissions:
   contents: read
@@ -56,8 +50,8 @@ jobs:
           bash scripts/build.sh
           VERSION="$(sed -n 's/.*"productVersion": *"\([^"]*\)".*/\1/p' wails.json | head -1)"
           mkdir -p out
-          cp "dist/桌面工具箱-Setup-x64.exe" "out/DesktopToolbox-$VERSION-Windows-Setup-x64.exe"
-          cp "dist/桌面工具箱-便携版-x64.zip" "out/DesktopToolbox-$VERSION-Windows-Portable-x64.zip"
+          cp "dist/花菜桌面工具箱-Setup-x64.exe" "out/花菜桌面工具箱-$VERSION-Windows-Setup-x64.exe"
+          cp "dist/花菜桌面工具箱-便携版-x64.zip" "out/花菜桌面工具箱-$VERSION-Windows-Portable-x64.zip"
           echo "${GITHUB_SHA}" > out/COMMIT.txt
           (cd out && sha256sum * | tee SHA256SUMS.txt)
           ls -la out

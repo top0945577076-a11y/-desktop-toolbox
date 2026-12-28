@@ -32,10 +32,17 @@ type shotState struct {
 
 // StartScreenshot 由界面按钮触发：先隐藏主窗口再截图，完成后恢复主窗口。
 func (a *App) StartScreenshot() {
-	go a.takeScreenshot(true)
+	go a.takeScreenshot(true, "")
 }
 
-func (a *App) takeScreenshot(fromUI bool) {
+// StartOCRScreenshot 截图识字（首页“OCR 文字识别”卡片 / 截图页按钮）。
+func (a *App) StartOCRScreenshot() {
+	go a.takeScreenshot(true, "ocr")
+}
+
+// takeScreenshot 截图。mode 为 "ocr" 时截好后打开主窗口“截图与识字”页并自动识字；
+// 快捷键 / 菜单栏截图（fromUI=false）时在鼠标旁显示悬浮工具栏：保存到桌面 / 识字 / 翻译 / 改写。
+func (a *App) takeScreenshot(fromUI bool, mode string) {
 	a.shot.mu.Lock()
 	if a.shot.active {
 		a.shot.mu.Unlock()
@@ -61,15 +68,29 @@ func (a *App) takeScreenshot(fromUI bool) {
 		restore = a.hideMainForCapture()
 	}
 	ev := a.captureInteractive()
+	if ev.Action == "cancel" {
+		if restore {
+			a.showMain("")
+		}
+		return
+	}
+	if mode == "ocr" && ev.Error == "" {
+		a.showMain("shot")
+		time.Sleep(120 * time.Millisecond)
+		ev.Action = "ocr"
+		runtime.EventsEmit(a.ctx, "shot:done", ev)
+		return
+	}
 	if restore {
 		a.showMain("")
-	}
-	if ev.Action == "cancel" {
-		return
 	}
 	runtime.EventsEmit(a.ctx, "shot:done", ev)
 	if ev.Error != "" && !restore && !fromUI {
 		mac.Alert(AppName, ev.Error)
+		return
+	}
+	if !fromUI && ev.Error == "" {
+		mac.ShowActionBar(shotBarLabels)
 	}
 }
 

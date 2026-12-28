@@ -1,4 +1,4 @@
-# 桌面工具箱 Windows 冒烟测试（在 GitHub Actions windows-latest 上运行，需要 PowerShell 7 / pwsh 与管理员权限）
+# 花菜桌面工具箱 Windows 冒烟测试（在 GitHub Actions windows-latest 上运行，需要 PowerShell 7 / pwsh 与管理员权限）
 # 用法：pwsh tests/windows/smoke.ps1 -Installer <安装包.exe> -OutDir <输出目录> [-Samples tests/samples]
 # 每一步记录 PASS / FAIL 并继续，最后有失败则退出码 1。输出：OutDir 下的 smoke.log、截图、selftest 日志、转换结果、录屏文件。
 param(
@@ -140,8 +140,8 @@ Step 'install (/S)' {
     Assert (Test-Path $f) "缺少 $f"
   }
   $files = (Get-ChildItem -Recurse -File $InstallDir | Measure-Object -Property Length -Sum)
-  $lnk = Test-Path (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) '桌面工具箱.lnk')
-  $uk = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { $_.GetValue('DisplayName') -eq '桌面工具箱' }
+  $lnk = Test-Path (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) '花菜桌面工具箱.lnk')
+  $uk = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { $_.GetValue('DisplayName') -eq '花菜桌面工具箱' }
   Assert ($null -ne $uk) "没有卸载注册表项"
   "exit 0 in $($sw.ElapsedMilliseconds)ms; $($files.Count) files, $([math]::Round($files.Sum/1MB,1)) MB; desktop shortcut=$lnk; uninstall key=$($uk.PSChildName)"
 }
@@ -170,7 +170,7 @@ Step 'launch + main window' {
   $visible = ($hwnd -ne [IntPtr]::Zero) -and [W32]::IsWindowVisible($hwnd)
   $wv = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
   $shot = Save-Screenshot 'ui-main.png'
-  Assert ($title -eq '桌面工具箱') "MainWindowTitle='$title'"
+  Assert ($title -eq '花菜桌面工具箱') "MainWindowTitle='$title'"
   Assert $visible "主窗口（类 DesktopToolboxMain）不可见"
   Assert ($wv.Count -gt 0) "没有 msedgewebview2 进程（WebView2 未启动）"
   Assert ($p.MainWindowHandle -eq $hwnd) "MainWindowHandle=$($p.MainWindowHandle) 与 FindWindow(DesktopToolboxMain)=$hwnd 不一致"
@@ -345,10 +345,10 @@ Step 'uninstall (/S)' {
   if (Test-Path -LiteralPath $InstallDir) {
     throw "安装目录仍存在：$((Get-ChildItem -LiteralPath $InstallDir -Recurse | Select-Object -First 10 | ForEach-Object FullName) -join ', ')"
   }
-  $uk = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { $_.GetValue('DisplayName') -eq '桌面工具箱' }
+  $uk = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { $_.GetValue('DisplayName') -eq '花菜桌面工具箱' }
   Assert ($null -eq $uk) "卸载注册表项仍存在"
   Assert (-not (Test-Path 'HKLM:\SOFTWARE\DesktopToolbox')) "HKLM\SOFTWARE\DesktopToolbox 仍存在"
-  $lnk = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) '桌面工具箱.lnk'
+  $lnk = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) '花菜桌面工具箱.lnk'
   Assert (-not (Test-Path $lnk)) "桌面快捷方式仍存在"
   $data = Join-Path $env:APPDATA 'DesktopToolbox'
   "removed install dir, uninstall key, HKLM key, shortcut (uninstaller exit $($p.ExitCode)); %APPDATA%\DesktopToolbox exists=$(Test-Path $data)"

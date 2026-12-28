@@ -4,7 +4,7 @@ package mac
 
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc -Wno-deprecated-declarations
-#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework CoreGraphics
+#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework CoreGraphics -framework ApplicationServices -framework Security
 #include <stdlib.h>
 #include "native.h"
 */

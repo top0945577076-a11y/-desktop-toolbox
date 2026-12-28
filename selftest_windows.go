@@ -85,7 +85,7 @@ func runSelfTest(outDir string) int {
 	}
 	s := &selfTest{w: sinks}
 	app := NewApp()
-	s.logf("桌面工具箱 %s 自检  exe=%s", AppVersion, app.exeDir)
+	s.logf("花菜桌面工具箱 %s 自检  exe=%s", AppVersion, app.exeDir)
 
 	hotkeyHit := make(chan int, 8)
 	clipText := make(chan string, 8)
@@ -105,7 +105,7 @@ func runSelfTest(outDir string) int {
 		if len(failed) > 0 {
 			return "", fmt.Errorf("注册失败：%s", strings.Join(failed, ", "))
 		}
-		return "Alt+Space, Ctrl+Alt+A, Ctrl+Shift+V registered", nil
+		return fmt.Sprintf("%d hotkeys registered", len(hotkeys)), nil
 	})
 	s.check("hotkey-sendinput", func() (string, error) {
 		// 用一个不常用的组合键测试 WM_HOTKEY 投递，避免触发系统菜单等副作用
@@ -128,7 +128,7 @@ func runSelfTest(outDir string) int {
 	win.UnregisterHotkeys(hotkeys)
 
 	s.check("clipboard-text", func() (string, error) {
-		want := "桌面工具箱 selftest ✓ " + time.Now().Format("150405.000")
+		want := "花菜桌面工具箱 selftest ✓ " + time.Now().Format("150405.000")
 		if err := setClipboardText(want); err != nil {
 			return "", err
 		}

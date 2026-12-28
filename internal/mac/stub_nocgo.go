@@ -30,3 +30,22 @@ func SelectRegion(fixedW, fixedH int, done func(Region))      { go done(Region{}
 func ScreenUnderMouse() Region                                { return Region{} }
 func ShowRecordingBar(startedUnix float64, onStop func())     {}
 func HideRecordingBar()                                       {}
+
+// v0.2 新增
+var ErrKeychainNotFound = errors.New("钥匙串中没有该项")
+
+func SetTrayIcon(png []byte)                                 {}
+func ShowHUD(text string)                                    {}
+func ShowActionBar(labels []string)                          {}
+func HideActionBar()                                         {}
+func AXTrusted(prompt bool) bool                             { return false }
+func SelectedText() string                                   { return "" }
+func PostCopy()                                              {}
+func MouseLocation() (x, y float64)                          { return 0, 0 }
+func SelMonitor(on bool)                                     {}
+func ShowTransPopup(x, y float64, src string)                {}
+func SetTransPopup(text, status, action string)              {}
+func HideTransPopup()                                        {}
+func KeychainSet(service, account string, data []byte) error { return errNoCgo }
+func KeychainGet(service, account string) ([]byte, error)    { return nil, errNoCgo }
+func KeychainDelete(service, account string) error           { return errNoCgo }

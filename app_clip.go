@@ -11,7 +11,7 @@ import (
 )
 
 func (a *App) onClipText(text string) {
-	if a.clips == nil || !a.clipEnabled() {
+	if a.clips == nil || !a.clipEnabled() || a.clipSkipped() {
 		return
 	}
 	if a.clips.AddText(text) {
@@ -20,7 +20,7 @@ func (a *App) onClipText(text string) {
 }
 
 func (a *App) onClipPNG(png []byte) {
-	if a.clips == nil || !a.clipEnabled() {
+	if a.clips == nil || !a.clipEnabled() || a.clipSkipped() {
 		return
 	}
 	if ok, _ := a.clips.AddImage(png); ok {

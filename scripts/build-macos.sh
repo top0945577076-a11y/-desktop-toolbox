@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# 桌面工具箱 macOS 构建脚本（在 macOS 上运行；GitHub Actions 的 macos-15-intel runner 使用它）
+# 花菜桌面工具箱 macOS 构建脚本（在 macOS 上运行；GitHub Actions 的 macos-15-intel runner 使用它）
 #
 # 用法：bash scripts/build-macos.sh arm64|x64
 #
 # 产物：dist/DesktopToolbox-<版本>-macOS-<arm64|x64>.dmg
-#   内含“桌面工具箱.app”（ad-hoc 签名，未公证）和“应用程序”快捷方式。
+#   内含“花菜桌面工具箱.app”（ad-hoc 签名，未公证）和“应用程序”快捷方式。
 #
 # 步骤：
 #   1. 下载 python-build-standalone 的 CPython 3.12（install_only，可重定位）
 #   2. 用 pip --platform 为目标架构安装 pdf2docx / PyMuPDF 1.26.x / python-docx / markdown 等轮子，预编译 .pyc
 #   3. 下载静态 FFmpeg（ffmpeg.martin-riedl.de，带 libx264 与 avfoundation）
 #   4. wails build -platform darwin/<arch>
-#   5. 把 python / ffmpeg / scripts 放进 .app/Contents/Resources，改名为“桌面工具箱.app”
+#   5. 把 python / ffmpeg / scripts 放进 .app/Contents/Resources，改名为“花菜桌面工具箱.app”
 #   6. ad-hoc 签名（codesign -s -），自检，打包 DMG（hdiutil）
 set -euo pipefail
 
@@ -30,8 +30,8 @@ PY_VER="${PY_VER:-3.12.16}"              # 该标签中的 CPython 3.12 版本
 MIN_MACOS="${MIN_MACOS:-12.0}"           # 与 PIP_PLAT、Info.plist 的 LSMinimumSystemVersion 一致
 DL="third_party/mac-dl"
 STAGE="build/macos/stage-$ARCH"
-APP_NAME="桌面工具箱"
-DMG="dist/DesktopToolbox-$VERSION-macOS-$ARCH.dmg"
+APP_NAME="花菜桌面工具箱"
+DMG="dist/${APP_NAME}-$VERSION-macOS-$ARCH.dmg"
 HOST_PY="${HOST_PY:-python3}"            # 宿主 Python 3.12（用于 pip 交叉安装与预编译 .pyc）
 
 echo "==> 构建 macOS ${ARCH}（版本 ${VERSION}）"
@@ -61,8 +61,12 @@ echo "==> 2/6 安装转换依赖（pip --platform ${PIP_PLAT}）"
 rm -rf "$SP"/bin "$SP"/share "$SP"/*.dist-info/RECORD
 find "$SP" -type d \( -name "__pycache__" -o -name "tests" \) -prune -exec rm -rf {} + 2>/dev/null || true
 cp resources/scripts/convert.py "$STAGE/scripts/"
+# 离线 AI 引擎（Python 代码；模型与运行库首次使用时下载到 ~/Library/Application Support/DesktopToolbox/ai）
+mkdir -p "$STAGE/ai-engine"
+cp -R ai-engine/dtai ai-engine/dtai_main.py "$STAGE/ai-engine/"
+find "$STAGE/ai-engine" -name __pycache__ -prune -exec rm -rf {} +
 # 预编译 .pyc（unchecked-hash：不校验源码时间戳；.app 内目录不可写，预编译显著加快启动）
-"$HOST_PY" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$PYHOME/lib/python3.12" "$STAGE/scripts" >/dev/null || true
+"$HOST_PY" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$PYHOME/lib/python3.12" "$STAGE/scripts" "$STAGE/ai-engine" >/dev/null || true
 
 echo "==> 3/6 内置 FFmpeg（${FF_ARCH}）"
 FF_ZIP="$DL/ffmpeg-$FF_ARCH.zip"
@@ -85,6 +89,7 @@ export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
 export CGO_CFLAGS="${CGO_CFLAGS:-} -mmacosx-version-min=$MIN_MACOS"
 export CGO_LDFLAGS="${CGO_LDFLAGS:-} -mmacosx-version-min=$MIN_MACOS"
 rm -rf build/bin
+cp build/darwin/iconfile.icns "$STAGE/iconfile.icns"   # 由 build/darwin/make_icons.py 生成（留边 + 小尺寸裁脸），wails 可能覆盖
 wails build -platform "darwin/$GOARCH" -skipbindings -trimpath -ldflags "-s -w" -clean
 SRC_APP="$(ls -d build/bin/*.app | head -1)"
 OUT_DIR="build/macos/out-$ARCH"
@@ -97,6 +102,8 @@ RES="$APP/Contents/Resources"
 ditto "$PYHOME" "$RES/python"
 ditto "$STAGE/ffmpeg" "$RES/ffmpeg"
 ditto "$STAGE/scripts" "$RES/scripts"
+ditto "$STAGE/ai-engine" "$RES/ai-engine"
+cp "$STAGE/iconfile.icns" "$RES/iconfile.icns"
 xattr -cr "$APP"
 # 先逐个签名 Resources 中没有有效签名的 Mach-O（.so/.dylib/可执行文件）；已有签名（如 FFmpeg 的开发者签名）保持不变。
 # Apple Silicon 要求所有 arm64 代码至少有 ad-hoc 签名。
@@ -128,6 +135,9 @@ if [ "$CAN_RUN" = 1 ]; then
   ls -la "$TMPD"
   [ -s "$TMPD/a.docx" ] && [ -s "$TMPD/b.docx" ] || { echo "转换自检失败" >&2; exit 1; }
   ${RUN[@]+"${RUN[@]}"} "$RES/ffmpeg/ffmpeg" -hide_banner -f avfoundation -list_devices true -i "" 2>&1 | head -20 || true
+  # 程序自检（不启动界面）：内置 Python / 转换 / FFmpeg / AI 引擎 / 组件清单 / 钥匙串
+  ${RUN[@]+"${RUN[@]}"} "$APP/Contents/MacOS/DesktopToolbox" --selftest "dist/selftest-$ARCH.json" \
+    || { echo "程序自检失败" >&2; cat "dist/selftest-$ARCH.json" >&2 || true; exit 1; }
 else
   echo "（当前机器无法运行 $ARCH 的程序，跳过转换自检）"
 fi
@@ -138,21 +148,36 @@ rm -rf "$DMG_SRC" && mkdir -p "$DMG_SRC"
 ditto "$APP" "$DMG_SRC/$APP_NAME.app"
 ln -s /Applications "$DMG_SRC/应用程序"
 cat > "$DMG_SRC/安装说明.txt" <<TXT
-桌面工具箱 ${VERSION}（macOS $( [ "$ARCH" = arm64 ] && echo "Apple 芯片 M1/M2/M3/M4" || echo "Intel 芯片" ) 版）
+${APP_NAME} ${VERSION}（macOS $( [ "$ARCH" = arm64 ] && echo "Apple 芯片 M1/M2/M3/M4" || echo "Intel 芯片" ) 版）
 
-1. 把“桌面工具箱”拖到“应用程序”文件夹。
+1. 把“${APP_NAME}”拖到“应用程序”文件夹。
 2. 本程序未经 Apple 公证（没有开发者证书），第一次打开时：
-   · macOS 14 及更早：在“应用程序”中按住 Control 点按（或右键）“桌面工具箱” → 打开 → 打开。
+   · macOS 14 及更早：在“应用程序”中按住 Control 点按（或右键）“${APP_NAME}” → 打开 → 打开。
    · macOS 15 及更新：先双击一次（会提示无法打开），再到“系统设置 → 隐私与安全性”底部点“仍要打开”。
-   · 或者在“终端”中执行：xattr -cr /Applications/桌面工具箱.app
-3. 首次截图/录屏时，系统会请求“屏幕录制”权限：在“系统设置 → 隐私与安全性 → 屏幕录制”中打开“桌面工具箱”，然后重新打开本程序。
-   录制声音还需要“麦克风”权限。
+   · 或者在“终端”中执行：xattr -cr /Applications/${APP_NAME}.app
+3. 首次截图/录屏时，系统会请求“屏幕录制”权限：在“系统设置 → 隐私与安全性 → 屏幕录制”中打开“${APP_NAME}”，然后重新打开本程序。
+   录制声音还需要“麦克风”权限；划词翻译需要“辅助功能”权限。
+4. AI 功能（识字、翻译、改写、转 Word/Excel、去水印、会议记录）在本机离线运行，第一次使用某项功能时按提示下载对应的模型，
+   保存在 ~/Library/Application Support/DesktopToolbox/ai，之后无需联网。AI 功能需要 macOS 13 或更新版本。
 
-快捷键：⌥Option+空格 显示主窗口；⌃Control+⌥Option+A 截图；⌘Command+⇧Shift+V 剪贴板历史。
+快捷键：⌘⇧A 截图；⌘⇧O 截图识字；⌥空格 超级搜索；⌘⇧V 剪贴板历史；⌘⌥T 划词翻译；⌘⌥I AI 问答。
 数据保存在 ~/Library/Application Support/DesktopToolbox。
 TXT
 rm -f "$DMG"
-hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_SRC" -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$DMG"
+# 卷图标：.VolumeIcon.icns + 卷根目录的“自定义图标”标记（需要可写镜像，再转换为压缩只读镜像）
+cp "$STAGE/iconfile.icns" "$DMG_SRC/.VolumeIcon.icns"
+RW="build/macos/rw-$ARCH.dmg"
+rm -f "$RW"
+hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_SRC" -fs HFS+ -format UDRW -ov "$RW"
+MNT="$(mktemp -d)"
+if hdiutil attach "$RW" -nobrowse -noautoopen -mountpoint "$MNT" >/dev/null; then
+  if command -v SetFile >/dev/null 2>&1; then SetFile -a C "$MNT" || true
+  elif xcrun --find SetFile >/dev/null 2>&1; then xcrun SetFile -a C "$MNT" || true
+  else echo "（没有 SetFile，DMG 卷图标将不显示）"; fi
+  hdiutil detach "$MNT" -force >/dev/null || true
+fi
+hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG"
+rm -f "$RW"
 hdiutil verify "$DMG"
 ls -la "$DMG"
 du -sh "$APP"

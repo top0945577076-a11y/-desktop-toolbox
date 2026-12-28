@@ -123,7 +123,7 @@ func RecommendLLM(totalRAM uint64) string {
 // FeatureComponents 某功能需要的全部组件。llm 为使用的大模型组件 ID（功能需要大模型时）。
 func (m *Manifest) FeatureComponents(feature, llm string) []string {
 	switch feature {
-	case "translate", "rewrite", "summary":
+	case "translate", "rewrite", "summary", "chat", "seltr":
 		return []string{"llama", llm}
 	case "meeting":
 		return append([]string{}, m.Features["asr"]...)
